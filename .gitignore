@@ -2,6 +2,6 @@ build/
 output/
 __pycache__/
 *.pyc
-.venv/
 src_overlay/Platforms/QcomModulePkg/Library/BootLib/NoAvbLkmBlob.h
-
+BootShim/BootShim.elf
+BootShim/BootShim.bin

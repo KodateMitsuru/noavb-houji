@@ -3,145 +3,25 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_WIN="$(cd "${SCRIPT_DIR}/.." && pwd)"
-WORK_DIR="${WORK_DIR:-$HOME/edkii_houji_work}"
-MU_DIR="${WORK_DIR}/mu_aloha_platforms"
-OUT_DIR="${REPO_WIN}/output"
+BUILD_DIR="${BUILD_DIR:-${REPO_WIN}/build}"
+CLO_WORK="${CLO_WORK:-${BUILD_DIR}/clo_work/edk2}"
+OUT_DIR="${OUT_DIR:-${REPO_WIN}/output}"
 CLEAN_BUILD="${CLEAN_BUILD:-1}"
-MU_ALOHA_COMMIT="${MU_ALOHA_COMMIT:-14ef986c8dd29dd82ef3067a1ebaa9cdd02450c1}"
-CLO_ABL_REPO="${CLO_ABL_REPO:-https://github.com/1vivy/edk2-gbl-chainload.git}"
-CLO_ABL_FALLBACK_REPO="${CLO_ABL_FALLBACK_REPO:-https://github.com/Osilvfe/edk2-gbl-chainload.git}"
-CLO_ABL_UPSTREAM_REPO="${CLO_ABL_UPSTREAM_REPO:-https://git.codelinaro.org/clo/la/abl/tianocore/edk2.git}"
-CLO_ABL_TAG="${CLO_ABL_TAG:-KERNEL.PLATFORM.4.0.r1-15000-kernel.0}"
-CLO_ABL_COMMIT="${CLO_ABL_COMMIT:-c63d5920b04d93c182adeb764d8befa796406ae6}"
-CLO_DIR="${WORK_DIR}/clo_abl_edk2"
+TARGET_DEVICE="${TARGET_DEVICE:-xiaomi-houji}"
+TOOLCHAIN="CLANG35"
+CLANG_BIN="${CLANG_BIN:-/usr/bin/}"
 
-mkdir -p "${WORK_DIR}/.nuget/packages" "${WORK_DIR}/tmp" "${OUT_DIR}"
-export TMPDIR="${TMPDIR:-${WORK_DIR}/tmp}"
-export NUGET_PACKAGES="${WORK_DIR}/.nuget/packages"
-export CLANG_BIN="${CLANG_BIN:-/usr/lib/llvm-14/bin/}"
-export CLANGPDB_BIN="${CLANGPDB_BIN:-${CLANG_BIN}}"
-export PATH="${CLANG_BIN%/}:${WORK_DIR}/bin:${PATH}"
+mkdir -p "${BUILD_DIR}" "${OUT_DIR}"
+export PATH="${CLANG_BIN%/}:${PATH}"
 
-for tool in clang lld-link llvm-objcopy; do
-    if [ ! -x "${CLANG_BIN%/}/${tool}" ]; then
-        echo "ERROR: Required LLVM tool missing or not executable: ${CLANG_BIN%/}/${tool}" >&2
+for tool in clang llvm-ar llvm-objcopy make gcc python3 rsync; do
+    if ! command -v "${tool}" >/dev/null 2>&1; then
+        echo "ERROR: required tool missing: ${tool}" >&2
         exit 1
     fi
 done
+
 echo "Using LLVM toolchain: $("${CLANG_BIN%/}/clang" --version | head -n 1)"
-
-# Ensure venv is active
-# shellcheck disable=SC1091
-source "${WORK_DIR}/venv/bin/activate"
-
-retry_cmd() {
-    local attempt=1
-    local max_attempts=3
-    while true; do
-        if "$@"; then
-            return 0
-        fi
-        if [ "${attempt}" -ge "${max_attempts}" ]; then
-            echo "ERROR: command failed after ${max_attempts} attempts: $*" >&2
-            return 1
-        fi
-        echo "WARN: attempt ${attempt}/${max_attempts} failed; retrying in 10s..." >&2
-        attempt=$((attempt + 1))
-        sleep 10
-    done
-}
-
-ACTUAL_MU_COMMIT="$(git -C "${MU_DIR}" rev-parse HEAD)"
-if [ "${ACTUAL_MU_COMMIT}" != "${MU_ALOHA_COMMIT}" ]; then
-    echo "ERROR: ${MU_DIR} HEAD (${ACTUAL_MU_COMMIT}) != pinned (${MU_ALOHA_COMMIT})" >&2
-    exit 1
-fi
-
-fetch_clo_abl_commit() {
-    local dst="$1"
-    local url
-    for url in "${CLO_ABL_REPO}" "${CLO_ABL_FALLBACK_REPO}" "${CLO_ABL_UPSTREAM_REPO}"; do
-        [ -n "${url}" ] || continue
-        echo "[0/6] Fetching CLO ABL baseline (${CLO_ABL_COMMIT}) from ${url}..."
-        rm -rf "${dst}"
-        mkdir -p "${dst}"
-        git -C "${dst}" init -q
-        if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
-             git -C "${dst}" fetch --depth 1 "${url}" "${CLO_ABL_COMMIT}"; then
-            git -C "${dst}" checkout --detach FETCH_HEAD
-            return 0
-        fi
-        rm -rf "${dst}"
-        if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 \
-             git clone --depth 1 --branch "${CLO_ABL_TAG}" "${url}" "${dst}"; then
-            return 0
-        fi
-        echo "WARN: failed to fetch CLO ABL baseline from ${url}" >&2
-    done
-    echo "ERROR: exhausted all mirrors for CLO ABL baseline (${CLO_ABL_COMMIT})" >&2
-    return 1
-}
-
-if [ ! -d "${CLO_DIR}/QcomModulePkg" ] || \
-   [ "$(git -C "${CLO_DIR}" rev-parse HEAD 2>/dev/null || true)" != "${CLO_ABL_COMMIT}" ]; then
-    echo "[0/6] Provisioning CLO ABL baseline (${CLO_ABL_TAG}) into ${CLO_DIR}..."
-    fetch_clo_abl_commit "${CLO_DIR}"
-fi
-ACTUAL_CLO_COMMIT="$(git -C "${CLO_DIR}" rev-parse HEAD)"
-if [ "${ACTUAL_CLO_COMMIT}" != "${CLO_ABL_COMMIT}" ]; then
-    echo "ERROR: ${CLO_DIR} HEAD (${ACTUAL_CLO_COMMIT}) != pinned (${CLO_ABL_COMMIT})" >&2
-    exit 1
-fi
-
-cd "${MU_DIR}"
-
-if [ ! -d "${WORK_DIR}/mu_libufdt" ]; then
-    echo "[0/6] Caching mu_aloha_platforms LibUfdt..."
-    git checkout HEAD -- Platforms/QcomModulePkg/Library/LibUfdt
-    cp -a Platforms/QcomModulePkg/Library/LibUfdt "${WORK_DIR}/mu_libufdt"
-fi
-
-NEED_CLEAN=0
-if [ "${CLEAN_BUILD}" -eq 1 ] || \
-   [ ! -d "Silicon/QC/Sm8650/QcomPkg" ] || \
-   [ ! -d "Platforms/HoujiPkg" ] || \
-   [ ! -d "Build/HoujiPkg" ]; then
-    NEED_CLEAN=1
-fi
-
-NEED_QCOM_SYNC=0
-if [ "${NEED_CLEAN}" -eq 1 ] || \
-   [ ! -f "Platforms/QcomModulePkg/.clo_tag" ] || \
-   [ "$(cat Platforms/QcomModulePkg/.clo_tag)" != "${CLO_ABL_TAG}" ]; then
-    NEED_QCOM_SYNC=1
-fi
-
-sync_qcom_clo_baseline() {
-    echo "      Replacing Platforms/QcomModulePkg with CLO ${CLO_ABL_TAG} baseline..."
-    rm -rf Platforms/QcomModulePkg
-    mkdir -p Platforms/QcomModulePkg
-    if command -v rsync >/dev/null 2>&1; then
-        rsync -a \
-            --exclude='Library/OpenDice' \
-            --exclude='Library/aes' \
-            --exclude='Library/lz4' \
-            --exclude='Library/FastbootLib/FastbootSSL' \
-            --exclude='Application/LinuxLoader/hibernation' \
-            --exclude='build.config.*' \
-            "${CLO_DIR}/QcomModulePkg/" Platforms/QcomModulePkg/
-    else
-        cp -a "${CLO_DIR}/QcomModulePkg/." Platforms/QcomModulePkg/
-        rm -rf Platforms/QcomModulePkg/Library/OpenDice \
-               Platforms/QcomModulePkg/Library/aes \
-               Platforms/QcomModulePkg/Library/lz4 \
-               Platforms/QcomModulePkg/Library/FastbootLib/FastbootSSL \
-               Platforms/QcomModulePkg/Application/LinuxLoader/hibernation \
-               Platforms/QcomModulePkg/build.config.*
-    fi
-    rm -rf Platforms/QcomModulePkg/Library/LibUfdt
-    cp -a "${WORK_DIR}/mu_libufdt" Platforms/QcomModulePkg/Library/LibUfdt
-    printf '%s\n' "${CLO_ABL_TAG}" > Platforms/QcomModulePkg/.clo_tag
-}
 
 XBLCORE_TE="${REPO_WIN}/src_overlay/Platforms/HoujiPkg/Device/xiaomi-houji/Binaries/RawFiles/XBLCore.te"
 XBLCORE_SHA256="fb4aaf15c5c725ee6c003d68179f31688ba88dd9907577d7dce64f5051778d23"
@@ -150,14 +30,18 @@ if [ ! -f "${XBLCORE_TE}" ] || ! printf '%s  %s\n' "${XBLCORE_SHA256}" "${XBLCOR
     exit 1
 fi
 
-echo "[0.5/6] Embedding noavb_houji_ota LKM blob..."
+echo "[1/5] Building NoAVB OTA bridge LKM blob..."
 LKM_KO="${REPO_WIN}/build/ko/noavb_houji_ota_android14-6.1.ko"
-LKM_HDR_TMP="${WORK_DIR}/NoAvbLkmBlob.h.tmp"
 LKM_HDR_DST="${REPO_WIN}/src_overlay/Platforms/QcomModulePkg/Library/BootLib/NoAvbLkmBlob.h"
-if [ ! -f "${LKM_KO}" ] || [ "${REPO_WIN}/kernel/noavb_houji_ota.c" -nt "${LKM_KO}" ] || [ "${REPO_WIN}/kernel/Makefile" -nt "${LKM_KO}" ] || [ "${REPO_WIN}/tools/patch_module_vermagic.py" -nt "${LKM_KO}" ] || [ "${REPO_WIN}/scripts/build_kernel_module.sh" -nt "${LKM_KO}" ]; then
+if [ ! -f "${LKM_KO}" ] || \
+   [ "${REPO_WIN}/kernel/noavb_houji_ota.c" -nt "${LKM_KO}" ] || \
+   [ "${REPO_WIN}/kernel/Makefile" -nt "${LKM_KO}" ] || \
+   [ "${REPO_WIN}/tools/patch_module_vermagic.py" -nt "${LKM_KO}" ] || \
+   [ "${REPO_WIN}/scripts/build_kernel_module.sh" -nt "${LKM_KO}" ]; then
     bash "${REPO_WIN}/scripts/build_kernel_module.sh"
 fi
-python3 - "${LKM_KO}" "${LKM_HDR_TMP}" <<'EOF'
+mkdir -p "${BUILD_DIR}" "$(dirname "${LKM_HDR_DST}")"
+python3 - "${LKM_KO}" "${LKM_HDR_DST}" <<'PY'
 import sys
 ko_path, hdr_path = sys.argv[1], sys.argv[2]
 data = open(ko_path, "rb").read()
@@ -178,133 +62,86 @@ lines.extend([
     "#endif /* __NO_AVB_LKM_BLOB_H__ */",
     "",
 ])
-with open(hdr_path, "wb") as f:
-    f.write("\n".join(lines).encode("ascii"))
-EOF
-if [ ! -f "${LKM_HDR_DST}" ] || ! cmp -s "${LKM_HDR_TMP}" "${LKM_HDR_DST}"; then
-    cp -f "${LKM_HDR_TMP}" "${LKM_HDR_DST}"
-    echo "      Updated NoAvbLkmBlob.h ($(wc -c < "${LKM_KO}") bytes)."
-else
-    echo "      NoAvbLkmBlob.h unchanged ($(wc -c < "${LKM_KO}") bytes)."
-fi
+open(hdr_path, "wb").write("\n".join(lines).encode("ascii"))
+PY
 
-if [ "${NEED_CLEAN}" -eq 1 ]; then
-    echo "[1/6] Clean sync: Silicon/QC/Sm8650, HoujiPkg, QcomModulePkg (${CLO_ABL_TAG}), Build/HoujiPkg, and src_overlay..."
-    rm -rf Silicon/QC/Sm8650/QcomPkg Platforms/HoujiPkg Build/HoujiPkg
-    mkdir -p Silicon/QC/Sm8650
-    cp -a Silicon/QC/Sm8850/QcomPkg Silicon/QC/Sm8650/QcomPkg
-    sync_qcom_clo_baseline
-    if command -v rsync >/dev/null 2>&1; then
-        rsync -a --exclude=patches "${REPO_WIN}/src_overlay/." .
-    else
-        cp -a "${REPO_WIN}/src_overlay/." .
-        rm -rf "${MU_DIR}/patches"
-    fi
-else
-    echo "[1/6] Incremental sync: updating changed files from src_overlay (keeping Build/HoujiPkg)..."
-    if [ "${NEED_QCOM_SYNC}" -eq 1 ]; then
-        sync_qcom_clo_baseline
-    fi
-    if command -v rsync >/dev/null 2>&1; then
-        rsync -a --exclude=patches "${REPO_WIN}/src_overlay/." .
-    else
-        cp -au "${REPO_WIN}/src_overlay/." .
-        rm -rf "${MU_DIR}/patches"
-    fi
+echo "[2/5] Preparing repository-local CLO EDK2 work tree..."
+if [ "${CLEAN_BUILD}" -eq 1 ] || [ ! -d "${CLO_WORK}/MdePkg" ]; then
+    rm -rf "${CLO_WORK}"
+    mkdir -p "${CLO_WORK}"
+    rsync -a --exclude='.git' "${REPO_WIN}/edk2/" "${CLO_WORK}/"
 fi
+mkdir -p "${CLO_WORK}/Platforms" "${CLO_WORK}/Silicon/QC/Sm8650"
+rsync -a "${REPO_WIN}/src_overlay/Platforms/HoujiPkg/" "${CLO_WORK}/Platforms/HoujiPkg/"
+rsync -a "${REPO_WIN}/Silicon/QC/Sm8650/QcomPkg/" "${CLO_WORK}/Silicon/QC/Sm8650/QcomPkg/"
 
-echo "[2/6] Applying QcomModulePkg patch series..."
-QCOM_PATCH_DIR="${REPO_WIN}/src_overlay/patches"
-QCOM_PATCH_STAMP="Platforms/QcomModulePkg/.houji_patch_sha256"
-mapfile -t QCOM_PATCHES < <(find "${QCOM_PATCH_DIR}" -maxdepth 1 -name '0*.patch' | sort)
-if [ "${#QCOM_PATCHES[@]}" -eq 0 ]; then
-    echo "ERROR: No patches found in ${QCOM_PATCH_DIR}" >&2
-    exit 1
-fi
-CUR_PATCH_SHA="$(sha256sum "${QCOM_PATCHES[@]}" | sha256sum | awk '{print $1}')"
-APPLIED_PATCH_SHA="$(cat "${QCOM_PATCH_STAMP}" 2>/dev/null || true)"
-if [ "${NEED_QCOM_SYNC}" -eq 1 ] || [ "${CUR_PATCH_SHA}" != "${APPLIED_PATCH_SHA}" ]; then
-    if [ "${NEED_QCOM_SYNC}" -eq 0 ]; then
-        sync_qcom_clo_baseline
-        if command -v rsync >/dev/null 2>&1; then
-            rsync -a --exclude=patches "${REPO_WIN}/src_overlay/Platforms/QcomModulePkg/." Platforms/QcomModulePkg/
-        else
-            cp -a "${REPO_WIN}/src_overlay/Platforms/QcomModulePkg/." Platforms/QcomModulePkg/
-        fi
-    fi
-    for p in "${QCOM_PATCHES[@]}"; do
-        echo "      Applying $(basename "${p}")"
-        patch -d Platforms/QcomModulePkg -p1 -s --batch -i "${p}"
-    done
-    printf '%s\n' "${CUR_PATCH_SHA}" > "${QCOM_PATCH_STAMP}"
-else
-    echo "      Patch series already applied (${CUR_PATCH_SHA:0:12})"
-fi
-
-echo "[3/6] Initializing required submodules..."
-SUBMODS=(
-    "Binaries"
-    "Common/MU_OEM_SAMPLE"
-    "Common/MU"
-    "Features/CONFIG"
-    "Features/DFCI"
-    "MU_BASECORE"
-    "Platforms/OpensslPkg/Library/OpensslLib/openssl"
-    "Platforms/MbedTlsPkg/Library/MbedTlsLib/mbedtls"
-    "Platforms/CranePkg"
-)
-NEED_SETUP=0
-for sm in "${SUBMODS[@]}"; do
-    if [ ! -e "${sm}/.git" ]; then
-        NEED_SETUP=1
-        break
-    fi
+# QcomModulePkg must be pristine CLO baseline before overlay + patch series.
+rm -rf "${CLO_WORK}/QcomModulePkg"
+rsync -a --exclude='.git' "${REPO_WIN}/edk2/QcomModulePkg/" "${CLO_WORK}/QcomModulePkg/"
+rsync -a "${REPO_WIN}/src_overlay/Platforms/QcomModulePkg/" "${CLO_WORK}/QcomModulePkg/"
+for p in "${REPO_WIN}"/src_overlay/patches/0*.patch; do
+    echo "      Applying $(basename "${p}")"
+    patch -d "${CLO_WORK}/QcomModulePkg" -p1 -s --batch -i "${p}"
 done
 
-if [ "${NEED_SETUP}" -eq 1 ]; then
-    if ! python3 Platforms/HoujiPkg/PlatformBuildNoSb.py --setup; then
-        echo "stuart --setup returned non-zero; falling back to per-submodule init..."
-        for sm in "${SUBMODS[@]}"; do
-            if [ ! -e "${sm}/.git" ]; then
-                git submodule update --init --depth 1 "${sm}" || git submodule update --init "${sm}"
-            fi
-        done
-        # Recursive init for needed nested submodules
-        git submodule update --init --recursive --depth 1 MU_BASECORE Common/MU Common/MU_OEM_SAMPLE Features/CONFIG Features/DFCI || \
-            git submodule update --init --recursive MU_BASECORE Common/MU Common/MU_OEM_SAMPLE Features/CONFIG Features/DFCI
-    fi
+# Keep the two CLO core compatibility fixes in sync with the vendored tree.
+cp -f "${REPO_WIN}/edk2/Conf/build_rule.txt" "${CLO_WORK}/Conf/build_rule.txt"
+cp -f "${REPO_WIN}/edk2/MdePkg/Include/Library/BaseLib.h" "${CLO_WORK}/MdePkg/Include/Library/BaseLib.h"
+
+echo "[3/5] Building repository-local BaseTools..."
+if [ ! -x "${CLO_WORK}/BaseTools/Source/C/bin/GenFv" ]; then
+    BUILD_CC='gcc -std=gnu11 -Wno-error' make -C "${CLO_WORK}/BaseTools" -j"$(nproc)" \
+        EXTRA_OPTFLAGS='-std=gnu11 -Wno-error' > "${BUILD_DIR}/basetools.log" 2>&1 || {
+        tail -n 80 "${BUILD_DIR}/basetools.log" >&2
+        exit 1
+    }
 fi
 
-echo "[4/6] Running stuart_update (if extdeps missing) and checking BaseTools..."
-if [ ! -d "MU_BASECORE/BaseTools/Bin/Mu-Basetools_extdep" ] || [ "${FORCE_UPDATE:-0}" -eq 1 ]; then
-    python3 Platforms/HoujiPkg/PlatformBuildNoSb.py --update
+echo "[4/5] Building BootShim (UEFI_BASE=0xA2D00000, UEFI_SIZE=0x00400000)..."
+rm -f "${REPO_WIN}/BootShim/BootShim.elf" "${REPO_WIN}/BootShim/BootShim.bin"
+chmod +x "${REPO_WIN}/scripts/build_boot_shim.sh"
+bash "${REPO_WIN}/scripts/build_boot_shim.sh" -b 0xA2D00000 -s 0x00400000
+
+echo "[5/5] Building CLO-only HoujiPkg Stage2..."
+export WORKSPACE="${CLO_WORK}"
+export PACKAGES_PATH="${CLO_WORK}:${CLO_WORK}/Platforms:${CLO_WORK}/Silicon/QC/Sm8650"
+export EDK_TOOLS_PATH="${CLO_WORK}/BaseTools"
+export PATH="${CLO_WORK}/BaseTools/BinWrappers/PosixLike:${CLANG_BIN%/}:${PATH}"
+export CLANG_BIN
+export CLANG35_BIN="${CLANG_BIN}"
+export CLANG35_DLL=""
+export CLANG_HOST_BIN="${CLANG_BIN}"
+
+if [ "${CLEAN_BUILD}" -eq 1 ]; then
+    rm -rf "${CLO_WORK}/Build/HoujiPkg"
 fi
-if [ ! -x "MU_BASECORE/BaseTools/Source/C/bin/GenFv" ]; then
-    make -C MU_BASECORE/BaseTools -j"$(nproc)"
+cd "${CLO_WORK}"
+if ! build -p HoujiPkg/HoujiNoSb.dsc -a AARCH64 -t "${TOOLCHAIN}" -b DEBUG \
+        -D TARGET_DEVICE="${TARGET_DEVICE}" > "${BUILD_DIR}/stage2_build.log" 2>&1; then
+    tail -n 120 "${BUILD_DIR}/stage2_build.log" >&2
+    exit 1
 fi
 
-echo "[5/6] Building BootShim (UEFI_BASE=0xA2D00000, UEFI_SIZE=0x00400000)..."
-# Always rebuild BootShim so UEFI_BASE/UEFI_SIZE changes cannot leave a stale
-# relocation payload in incremental builds.
-chmod +x build_boot_shim.sh
-./build_boot_shim.sh -b 0xA2D00000 -s 0x00400000
-ls -la BootShim/BootShim.bin
-
-echo "[6/6] Building HoujiPkg NoSb for xiaomi-houji (V4 image only)..."
-if [ "${NEED_CLEAN}" -eq 1 ]; then
-    rm -rf Build/HoujiPkg
+FV="${CLO_WORK}/Build/HoujiPkg/DEBUG_${TOOLCHAIN}/FV/SM8650_EFI.fd"
+if [ ! -f "${FV}" ]; then
+    echo "ERROR: Stage2 FV not found: ${FV}" >&2
+    exit 1
 fi
-python3 Platforms/HoujiPkg/PlatformBuildNoSb.py TARGET=DEBUG TARGET_DEVICE=xiaomi-houji
+cp -f "${FV}" "${OUT_DIR}/SM8650_EFI_HOUJI_NOSB.fd"
 
-cp -f Build/HoujiPkg/DEBUG_CLANGPDB/FV/SM8650_EFI.fd "${OUT_DIR}/SM8650_EFI_HOUJI_NOSB.fd"
+python3 - "${REPO_WIN}/BootShim/BootShim.bin" "${FV}" "${BUILD_DIR}/bootpayload.bin" <<'PY'
+import gzip
+import sys
+bootshim_path, fd_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+data = open(bootshim_path, "rb").read() + open(fd_path, "rb").read()
+open(out_path, "wb").write(gzip.compress(data, 9))
+PY
 
-python3 PythonLibs/mkbootimg.py \
+python3 "${REPO_WIN}/tools/mkbootimg.py" \
     --header_version 4 \
-    --kernel Build/HoujiPkg/bootpayload.bin \
-    -o Build/HoujiPkg/xiaomi-houji_v4.img \
+    --kernel "${BUILD_DIR}/bootpayload.bin" \
+    -o "${OUT_DIR}/uefi_houji_nosb_v4.img" \
     --pagesize 4096
 
-cp -f Build/HoujiPkg/xiaomi-houji_v4.img "${OUT_DIR}/uefi_houji_nosb_v4.img"
-
 echo "=== BUILD COMPLETE ==="
-ls -lh "${OUT_DIR}"
+ls -lh "${OUT_DIR}/SM8650_EFI_HOUJI_NOSB.fd" "${OUT_DIR}/uefi_houji_nosb_v4.img" "${BUILD_DIR}/bootpayload.bin"

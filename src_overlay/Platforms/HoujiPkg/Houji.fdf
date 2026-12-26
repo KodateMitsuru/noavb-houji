@@ -39,17 +39,16 @@ READ_LOCK_CAP      = TRUE
 READ_LOCK_STATUS   = TRUE
 
   !include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/APRIORI.inc
-  INF AndromedaPkg/Driver/SimpleFbDxe/SimpleFbDxe.inf
-  INF AndromedaPkg/Driver/RamPartitionDxe/RamPartitionDxe.inf
+  INF HoujiPkg/Driver/SimpleFbDxe/SimpleFbDxe.inf
+  INF HoujiPkg/Driver/RamPartitionDxe/RamPartitionDxe.inf
   !include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/DXE.inc
 
   # DT
   INF EmbeddedPkg/Drivers/DtPlatformDxe/DtPlatformDxe.inf
 
-  !include AndromedaPkg/Frontpage.fdf.inc
 
   INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
-  INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
+  INF ArmPkg/Drivers/ArmGic/ArmGicDxe.inf
   INF ArmPkg/Drivers/TimerDxe/TimerDxe.inf
 
   INF EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
@@ -95,7 +94,7 @@ READ_STATUS        = TRUE
 READ_LOCK_CAP      = TRUE
 READ_LOCK_STATUS   = TRUE
 
-  INF AndromedaPkg/PrePi/PeiUniCore.inf
+  INF HoujiPkg/PrePi/PeiUniCore.inf
 
   FILE FREEFORM = dde58710-41cd-4306-dbfb-3fa90bb1d2dd {
     SECTION UI = "uefiplat.cfg"
@@ -112,4 +111,4 @@ READ_LOCK_STATUS   = TRUE
     }
   }
 
-  !include AndromedaPkg/Andromeda.fdf.inc
+  !include HoujiPkg/Houji.fdf.inc

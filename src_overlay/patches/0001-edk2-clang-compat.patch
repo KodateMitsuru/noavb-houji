@@ -1,17 +1,3 @@
---- a/Include/Library/Debug.h
-+++ b/Include/Library/Debug.h
-@@ -51,9 +51,9 @@
-       if (DebugPrintEnabled ()) {                               \
-         if (!TargetBuildVariantUser ()) {                       \
-           UINT32 PrintLevel = GET_PRINT_LEVEL (Expression);        \
--          _DEBUG ((PrintLevel, "[%lu]", GetTimerCountms ()));  \
-+          _DEBUGLIB_DEBUG ((PrintLevel, "[%lu]", GetTimerCountms ()));  \
-         }                                                       \
--        _DEBUG (Expression);                                    \
-+        _DEBUGLIB_DEBUG (Expression);                                    \
-       }                                                         \
-     } while (FALSE)
- #else
 --- a/Include/Library/FdtRw.h
 +++ b/Include/Library/FdtRw.h
 @@ -30,12 +30,19 @@
@@ -249,23 +235,17 @@
    zutil.c
 --- a/QcomModulePkg.dec
 +++ b/QcomModulePkg.dec
-@@ -52,10 +52,11 @@
-   Include/Library
-   Library
-   Library/avb/
--  Library/aes/
--  Library/OpenDice/open-dice/include
--  Library/OpenDice/boringssl/include
--  Library/OpenDice/open-dice/include/dice/config/boringssl_ed25519
-+  Library/LibUfdt
-+  Library/LibUfdt/include
-+  Library/LibUfdt/sysdeps/include
-+  MdePkg/Library/BaseFdtLib/libfdt/libfdt/
-+  MdePkg/Library/BaseFdtLib/
+@@ -56,6 +56,9 @@
+   Library/OpenDice/open-dice/include
+   Library/OpenDice/boringssl/include
+   Library/OpenDice/open-dice/include/dice/config/boringssl_ed25519
++  EmbeddedPkg/Library/LibUfdt/include
++  EmbeddedPkg/Library/LibUfdt/sysdeps/include
++  EmbeddedPkg/Library/FdtLib
  
  [Guids.common]
    gQcomTokenSpaceGuid =                 { 0x882f8c2b, 0x9646, 0x435f, { 0x8d, 0xe5, 0xf2, 0x08, 0xff, 0x80, 0xc1, 0xbd } }
-@@ -80,36 +81,45 @@
+@@ -80,36 +83,45 @@
    gEfiUfsRPMBGuid =                     { 0x5397474e, 0xf75d, 0x44b3, { 0x8e, 0x57, 0xd9, 0x32, 0x4f, 0xcf, 0x6f, 0xe1 } }
    gEfiNandUserPartitionGuid =           { 0x03ef84a9, 0x60ce, 0x4371, { 0x97, 0xcf, 0x04, 0x84, 0x5a, 0x86, 0x5b, 0x79 } }
    gEfiNvme0Guid =                       { 0xbb078666, 0xc0ad, 0x411e, { 0x98, 0x18, 0x3a, 0xc5, 0xe7, 0x68, 0x0b, 0x47 } }
@@ -331,7 +311,7 @@
    gQcomPmicVersionProtocolGuid =        { 0x4684800a, 0x2755, 0x4edc, { 0xb4, 0x43, 0x7f, 0x8c, 0xeb, 0x32, 0x39, 0xd3 } }
    # Guid for Fastboot
    gEfiUsbDeviceProtocolGuid =           { 0xd9d9ce48, 0x44b8, 0x4f49, { 0x8e, 0x3e, 0x2a, 0x3b, 0x92, 0x7d, 0xc6, 0xc1 } }
-@@ -125,6 +135,8 @@
+@@ -125,6 +137,8 @@
    gChargerExProtocolGuid =              { 0x6edc8a6d, 0x2663, 0x43cd, { 0x90, 0xff, 0x46, 0x21, 0xff, 0xd1, 0x0d, 0xf5 } }
    # Pon Reason Protocol
    gQcomPmicPonProtocolGuid =            { 0x97044b58, 0xfea4, 0x4ad0, { 0x9d, 0xb, 0xe4, 0x17, 0xd6, 0xf, 0x11, 0xa1 }}
@@ -340,7 +320,7 @@
    # Throttle limit Protocol
    gEfiLimitsProtocolGuid =              { 0x79d6c879, 0x725e, 0x489e, { 0xa0, 0xa9, 0x27, 0xef, 0xa5, 0xdf, 0xcb, 0x35 } }
    # VerifiedBoot Protocol
-@@ -133,6 +145,7 @@
+@@ -133,6 +147,7 @@
    gEfiSPSSProtocolGuid =            { 0xa322ff2c, 0x6d1a, 0x44de, { 0xa4, 0x70, 0xc0, 0xa8, 0x9e, 0x48, 0xc2, 0xe6 } }
    # Scm mode switch Protocol
    gQcomScmModeSwithProtocolGuid =       { 0xf57f73ed, 0x0afc, 0x4723, { 0x93, 0x74, 0x2c, 0xeb, 0xc0, 0x19, 0x8e, 0xf9 } }

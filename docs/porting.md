@@ -2,38 +2,31 @@
 
 ## Build prerequisites
 
-`scripts/build_houji.sh` expects external SDK repositories in
-`~/edkii_houji_work/`:
+The repository is self-contained for UEFI/Stage2 building:
 
-- `mu_aloha_platforms` pinned at commit
-  `14ef986c8dd29dd82ef3067a1ebaa9cdd02450c1`
-- `clo_abl_edk2` pinned at tag `KERNEL.PLATFORM.4.0.r1-15000-kernel.0` /
-  commit `c63d5920b04d93c182adeb764d8befa796406ae6`
-- Android DDK Clang at `/opt/ddk/clang/clang-r487747c/bin/` (and DDK kernel
-  tree at `/opt/ddk/kdir/android14-6.1` for `noavb_houji_ota.ko`)
-- Python venv with `edk2-pytool` dependencies in `~/edkii_houji_work/venv`
+- Vendored CLO/AOSP EDK2 tree under `edk2/` (including `QcomModulePkg`), pinned at commit `c63d5920b04d93c182adeb764d8befa796406ae6`.
+- Host tools: `bash`, `rsync`, `make`, `gcc`, `python3`, `clang`, `llvm-ar`, `llvm-objcopy`.
+- BaseTools is built locally from `edk2/BaseTools` with GCC 23 compatibility flags; no prebuilt BaseTools or Python venv is required.
+- For `noavb_houji_ota.ko` only: Android DDK at `/opt/ddk` (kernel tree `/opt/ddk/kdir/android14-6.1` and clang `clang-r487747c`).
+- OTA/device images remain external (official 4.0.2 package extraction).
 
 ## Source layout after refactoring
 
+- `edk2/`: vendored CLO EDK2 + `QcomModulePkg` baseline.
 - `src_overlay/Platforms/HoujiPkg/`:
-  - `HoujiNoSb.dsc`, `Houji.fdf`, `HoujiPkg.dec`, `PlatformBuildNoSb.py`
+  - `HoujiNoSb.dsc`, `Houji.fdf`, `HoujiPkg.dec`, `HoujiPlatform.dsc.inc`
   - Custom drivers: `NoAvbClockStub`, `NoAvbSpmiLiteDxe`, `NoAvbUfsLiteDxe`
-  - 27 in-use DXE binaries + 6 `RawFiles` (`BDS_Menu.cfg`, `SecParti.cfg`,
-    `XBLCore.te`, `logo1.bmp`, `uefipil.cfg`, `uefiplat.cfg`)
+  - 27 in-use DXE binaries + 6 `RawFiles` (`BDS_Menu.cfg`, `SecParti.cfg`, `XBLCore.te`, `logo1.bmp`, `uefipil.cfg`, `uefiplat.cfg`)
 - `src_overlay/Platforms/QcomModulePkg/`:
-  - Only 5 pure project files (`TrailingBoot.[ch]`, `HoujiOemRot.h`,
-    `fdtcompat.h`, auto-generated `NoAvbLkmBlob.h`).
+  - Pure project files (`TrailingBoot.[ch]`, `HoujiOemRot.h`, `fdtcompat.h`, auto-generated `NoAvbLkmBlob.h`).
 - `src_overlay/patches/`:
-  - 6 focused patches (`0001-edk2-clang-compat` through
-    `0006-linuxloader-minimal`) applied idempotently onto clean CLO
-    `QcomModulePkg` (verified by combined SHA-256 stamp). `FastbootLib` and
-    UI/menu sources are decoupled and excluded.
+  - 6 focused patches (`0001-edk2-clang-compat` through `0006-linuxloader-minimal`) applied to clean CLO `QcomModulePkg`.
 
 ## Build & pack
 
 ```bash
 # Incremental build (use CLEAN_BUILD=1 after changing upstream baselines)
-CLANG_BIN=/opt/ddk/clang/clang-r487747c/bin/ CLEAN_BUILD=0 bash scripts/build_houji.sh
+CLANG_BIN=/usr/bin/ CLEAN_BUILD=1 bash scripts/build_houji.sh
 
 # Pack release boot_noavb.img
 python3 tools/pack_noavb_boot.py \

@@ -780,7 +780,7 @@
  	MdeModulePkg/MdeModulePkg.dec
  	QcomModulePkg/QcomModulePkg.dec
 -	OvmfPkg/OvmfPkg.dec
-+	AndromedaPkg/AndromedaPkg.dec
++	HoujiPkg/HoujiPkg.dec
  
  [LibraryClasses]
  	DxeServicesTableLib
@@ -833,7 +833,7 @@
  	gQcomTokenSpaceGuid.EnableUpdateRankChannel
 -    gQcomTokenSpaceGuid.EnableForceBootAlternateSlot
 +	gQcomTokenSpaceGuid.EnableForceBootAlternateSlot
-+	gAndromedaPkgTokenSpaceGuid.PcdABLProduct
++	gHoujiPkgTokenSpaceGuid.PcdABLProduct
  
  [Depex]
  	TRUE

@@ -14,7 +14,7 @@
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   EmbeddedPkg/EmbeddedPkg.dec
-  AndromedaPkg/AndromedaPkg.dec
+  HoujiPkg/HoujiPkg.dec
 
 [LibraryClasses]
   BaseLib
