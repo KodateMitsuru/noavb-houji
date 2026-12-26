@@ -1,0 +1,11 @@
+build/
+output/
+__pycache__/
+*.pyc
+.venv/
+runs/
+backups/
+devices/
+src_overlay/Platforms/QcomModulePkg/Library/BootLib/NoAvbLkmBlob.h
+
+.pi/
