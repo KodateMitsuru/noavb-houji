@@ -1,0 +1,350 @@
+--- a/Include/Library/Debug.h
++++ b/Include/Library/Debug.h
+@@ -51,9 +51,9 @@
+       if (DebugPrintEnabled ()) {                               \
+         if (!TargetBuildVariantUser ()) {                       \
+           UINT32 PrintLevel = GET_PRINT_LEVEL (Expression);        \
+-          _DEBUG ((PrintLevel, "[%lu]", GetTimerCountms ()));  \
++          _DEBUGLIB_DEBUG ((PrintLevel, "[%lu]", GetTimerCountms ()));  \
+         }                                                       \
+-        _DEBUG (Expression);                                    \
++        _DEBUGLIB_DEBUG (Expression);                                    \
+       }                                                         \
+     } while (FALSE)
+ #else
+--- a/Include/Library/FdtRw.h
++++ b/Include/Library/FdtRw.h
+@@ -30,12 +30,19 @@
+ #ifndef __FDT_RW_H
+ #define __FDT_RW_H
+ 
++#include <Library/MemoryAllocationLib.h>
++
+ typedef struct _FDT_FIRST_LEVEL_NODE {
+   CONST CHAR8 *NodeName;
+   INT32 NodeOffset;
+   struct _FDT_FIRST_LEVEL_NODE *Next;
+ } FDT_FIRST_LEVEL_NODE;
+ 
++/* Avoid symbol collisions with MU_BASECORE BaseFdtLib (FdtLib.c) */
++#define FdtPathOffset FdtPathOffsetEx
++#define FdtSetProp    FdtSetPropEx
++#define FdtAddSubnode FdtAddSubnodeEx
++
+ INT32 FdtPathOffset (CONST VOID *Fdt, CONST CHAR8 *Path);
+ INT32 FdtGetPropLen (VOID *Fdt, INT32 Offset, CONST CHAR8 *Name);
+ VOID FdtUpdateNodeOffsetInList (INT32 NodeOffset, INT32 DiffLen);
+--- a/Include/Library/QcBcc.h
++++ b/Include/Library/QcBcc.h
+@@ -18,7 +18,27 @@
+ typedef UINTN size_t;
+ typedef BOOLEAN bool;
+ 
++#ifdef USE_DUMMY_BCC
++#define DICE_CDI_SIZE 32
++#define DICE_HASH_SIZE 64
++#define DICE_HIDDEN_SIZE 32
++
++typedef enum {
++  kDiceResultOk,
++  kDiceResultInvalidInput,
++  kDiceResultBufferTooSmall,
++  kDiceResultPlatformError,
++} DiceResult;
++
++typedef enum {
++  kDiceModeNotInitialized,
++  kDiceModeNormal,
++  kDiceModeDebug,
++  kDiceModeMaintenance,
++} DiceMode;
++#else
+ #include <dice/dice.h>
++#endif
+ /*
+  * Size of BCC artifacts handed over from root (with Bcc) is:
+  * CBOR tags + memory needed to encode "struct BCCArtifacts"
+--- a/Include/Protocol/EFIUsbEx.h
++++ b/Include/Protocol/EFIUsbEx.h
+@@ -133,7 +133,7 @@
+   UINT8 FunctionSubClass;
+   UINT8 FunctionProtocol;
+   UINT8 Function;
+-} USB_INTERFACE_ASSOCIATION_DESCRIPTOR;
++} USB_INTERFACE_ASSOCIATION_DESCRIPTOR_QC;
+ 
+ ///
+ /// Standard SuperSpeed Endpoint Companion Descriptor
+@@ -164,7 +164,7 @@
+   USB_DESC_TYPE_INTERFACE_POWER = 0x08,
+   USB_DESC_TYPE_OTG = 0x09,
+   USB_DESC_TYPE_DEBUG = 0x0A,
+-  USB_DESC_TYPE_INTERFACE_ASSOCIATION = 0x0B,
++  USB_DESC_TYPE_INTERFACE_ASSOCIATION_QC = 0x0B,
+   USB_DESC_TYPE_BOS = 0x0F,
+   USB_DESC_TYPE_DEVICE_CAPABILITY = 0x10,
+   USB_DESC_TYPE_SS_ENDPOINT_COMPANION = 0x30,
+@@ -202,8 +202,8 @@
+ /** USB Container ID Device Capability descriptor. **/
+ typedef USB_CONTAINER_ID_DESCRIPTOR EFI_USB_CONTAINER_ID_DESCRIPTOR;
+ /** USB Interface Association descriptor. **/
+-typedef USB_INTERFACE_ASSOCIATION_DESCRIPTOR
+-    EFI_USB_INTERFACE_ASSOCIATION_DESCRIPTOR;
++typedef USB_INTERFACE_ASSOCIATION_DESCRIPTOR_QC
++    EFI_USB_INTERFACE_ASSOCIATION_DESCRIPTOR_QC;
+ /** USB Super-speed Endpoint Companion descriptor **/
+ typedef USB_SS_ENDPOINT_COMPANION_DESCRIPTOR
+     EFI_USB_SS_ENDPOINT_COMPANION_DESCRIPTOR;
+--- a/Include/Protocol/scm_sip_interface.h
++++ b/Include/Protocol/scm_sip_interface.h
+@@ -4733,6 +4733,7 @@
+                           VM */
+   AC_VM_MSS_MSA,       /* This is MSA=1 view */
+   AC_VM_MSS_NONMSA,    /* IPA not equal PA */
++  AC_VM_MSS_NAV = 43,
+   AC_VM_GUEST_OS_MLVM = 45,
+   AC_VM_LAST,
+   AC_VM_MAX = 0x7FFFFFFF,
+--- a/Library/StackCanary/StackCanary.c
++++ b/Library/StackCanary/StackCanary.c
+@@ -48,8 +48,12 @@
+   Status = RngIf->GetRNG (RngIf, &gEfiRNGAlgRawGuid, sizeof (UINTN),
+                           (UINT8 *)&__stack_chk_guard);
+   if (Status != EFI_SUCCESS) {
+-    DEBUG ((EFI_D_ERROR,
+-            "Error getting PRNG random number, using default canary: %r\n",
++    Status = RngIf->GetRNG (RngIf, NULL, sizeof (UINTN),
++                            (UINT8 *)&__stack_chk_guard);
++  }
++  if (Status != EFI_SUCCESS) {
++    DEBUG ((EFI_D_INFO,
++            "PRNG unavailable (%r), using default stack canary\n",
+             Status));
+     return;
+   }
+--- a/Library/StackCanary/StackCanary.inf
++++ b/Library/StackCanary/StackCanary.inf
+@@ -40,14 +40,14 @@
+ 	StackCanary.c
+ 
+ [BuildOptions]
+-	GCC:*_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
++	*_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
+ 
+ [BuildOptions.AARCH64]
+-	GCC:*_*_*_CC_FLAGS = -fno-stack-protector
+-	GCC:*_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
++	*_*_*_CC_FLAGS = -fno-stack-protector
++	*_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
+ 
+ [BuildOptions.ARM]
+-	GCC:*_*_*_CC_FLAGS = -fno-stack-protector
++	*_*_*_CC_FLAGS = -fno-stack-protector
+ 
+ [Packages]
+ 	MdePkg/MdePkg.dec
+@@ -58,7 +58,7 @@
+ 	DebugPrintErrorLevelLib
+ 
+ [Guids]
+-        gEfiRNGAlgRawGuid
++	gEfiRNGAlgRawGuid
+ 
+ [Protocols]
+ 	gQcomRngProtocolGuid
+--- a/Library/UbsanLib/UbsanLib.c
++++ b/Library/UbsanLib/UbsanLib.c
+@@ -266,7 +229,7 @@
+ HandleOutOfBounds (struct OutOfBounds *data, UINT32 Index)
+ {
+   CHAR8 index_str[STR_LENGTH];
+-  AsciiValueToString (index_str, LEFT_JUSTIFY, Index, sizeof (index_str) - 1);
++  AsciiValueToStringS (index_str, LEFT_JUSTIFY, Index, sizeof (index_str) - 1, STR_LENGTH);
+   DEBUG ((EFI_D_INFO, "index %a out of bounds for type %a\n", index_str,
+           data->ArrayType->TypeName));
+ }
+@@ -290,8 +253,8 @@
+ 
+   BOOLEAN IsSigned = IsSignedInteger (type);
+ 
+-  AsciiValueToString (lhs_val_str, LEFT_JUSTIFY, lhs, sizeof (lhs_val_str) - 1);
+-  AsciiValueToString (rhs_val_str, LEFT_JUSTIFY, rhs, sizeof (rhs_val_str) - 1);
++  AsciiValueToStringS (lhs_val_str, LEFT_JUSTIFY, lhs, sizeof (lhs_val_str) - 1, STR_LENGTH);
++  AsciiValueToStringS (rhs_val_str, LEFT_JUSTIFY, rhs, sizeof (rhs_val_str) - 1, STR_LENGTH);
+ 
+   DEBUG ((EFI_D_ERROR,
+           "%a integer overflow, %a %a %a can't be represented by type %a\n",
+@@ -337,8 +300,8 @@
+ HandleNegateOverflow (struct OverflowData *data, UINT32 oldval)
+ {
+   CHAR8 old_val_str[STR_LENGTH];
+-  AsciiValueToString (old_val_str, LEFT_JUSTIFY, oldval,
+-                      sizeof (old_val_str) - 1);
++  AsciiValueToStringS (old_val_str, LEFT_JUSTIFY, oldval,
++                      sizeof (old_val_str) - 1, STR_LENGTH);
+ 
+   if (IsSignedInteger (data->Type)) {
+     DEBUG ((EFI_D_INFO, "negation of %a can't be represented in type %a,"
+@@ -394,8 +357,8 @@
+     UbsanBegin (&Data->Loc);
+   }
+ 
+-  AsciiValueToString (from_type_str, LEFT_JUSTIFY, From,
+-                      sizeof (from_type_str) - 1);
++  AsciiValueToStringS (from_type_str, LEFT_JUSTIFY, From,
++                      sizeof (from_type_str) - 1, STR_LENGTH);
+ 
+   DEBUG ((EFI_D_INFO, "value %a '%a' is outside the range of representable "
+                       "values of type '%a'\n",
+@@ -444,7 +407,7 @@
+ HandleVlaBoundNotPositive (struct VLABoundData *data, UINT32 Bound)
+ {
+   CHAR8 bound_str[STR_LENGTH];
+-  AsciiValueToString (bound_str, LEFT_JUSTIFY, Bound, sizeof (bound_str) - 1);
++  AsciiValueToStringS (bound_str, LEFT_JUSTIFY, Bound, sizeof (bound_str) - 1, STR_LENGTH);
+   DEBUG ((EFI_D_INFO, "variable length array bound evaluates to"
+                       "non-positive value %a\n",
+           bound_str));
+@@ -462,7 +425,7 @@
+ HandleLoadInvalidValue (struct InvalidValueData *data, UINT32 val)
+ {
+   CHAR8 val_str[STR_LENGTH];
+-  AsciiValueToString (val_str, LEFT_JUSTIFY, val, sizeof (val_str) - 1);
++  AsciiValueToStringS (val_str, LEFT_JUSTIFY, val, sizeof (val_str) - 1, STR_LENGTH);
+   DEBUG ((EFI_D_INFO,
+           "load of value %a, which is not a valid value for type %a\n", val_str,
+           data->Type->TypeName));
+--- a/Library/UbsanLib/UbsanLib.inf
++++ b/Library/UbsanLib/UbsanLib.inf
+@@ -24,7 +24,7 @@
+   UbsanLib.c
+ 
+ [BuildOptions]
+-  GCC:*_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
++  *_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
+ 
+ [Packages]
+   QcomModulePkg/QcomModulePkg.dec
+@@ -41,4 +41,3 @@
+ 
+ [Depex]
+   TRUE
+-
+--- a/Library/zlib/zlib.inf
++++ b/Library/zlib/zlib.inf
+@@ -7,11 +7,11 @@
+   LIBRARY_CLASS                  = Zlib
+ 
+ [BuildOptions]
+-  GCC:*_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
++  *_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
+ 
+ [BuildOptions.AARCH64]
+-  GCC:*_*_*_CC_FLAGS = -O2 -DZ_SOLO -Wno-deprecated-non-prototype
+-  GCC:*_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
++  *_*_*_CC_FLAGS = -O2 -DZ_SOLO -Wno-deprecated-non-prototype
++  *_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
+ 
+ [Sources]
+   zutil.c
+--- a/QcomModulePkg.dec
++++ b/QcomModulePkg.dec
+@@ -52,10 +52,11 @@
+   Include/Library
+   Library
+   Library/avb/
+-  Library/aes/
+-  Library/OpenDice/open-dice/include
+-  Library/OpenDice/boringssl/include
+-  Library/OpenDice/open-dice/include/dice/config/boringssl_ed25519
++  Library/LibUfdt
++  Library/LibUfdt/include
++  Library/LibUfdt/sysdeps/include
++  MdePkg/Library/BaseFdtLib/libfdt/libfdt/
++  MdePkg/Library/BaseFdtLib/
+ 
+ [Guids.common]
+   gQcomTokenSpaceGuid =                 { 0x882f8c2b, 0x9646, 0x435f, { 0x8d, 0xe5, 0xf2, 0x08, 0xff, 0x80, 0xc1, 0xbd } }
+@@ -80,36 +81,45 @@
+   gEfiUfsRPMBGuid =                     { 0x5397474e, 0xf75d, 0x44b3, { 0x8e, 0x57, 0xd9, 0x32, 0x4f, 0xcf, 0x6f, 0xe1 } }
+   gEfiNandUserPartitionGuid =           { 0x03ef84a9, 0x60ce, 0x4371, { 0x97, 0xcf, 0x04, 0x84, 0x5a, 0x86, 0x5b, 0x79 } }
+   gEfiNvme0Guid =                       { 0xbb078666, 0xc0ad, 0x411e, { 0x98, 0x18, 0x3a, 0xc5, 0xe7, 0x68, 0x0b, 0x47 } }
+-
+   gEfiPlatPartitionTypeGuid =           { 0x543c031a, 0x4cb6, 0x4897, { 0xbf, 0xfe, 0x4b, 0x48, 0x57, 0x68, 0xa8, 0xad } }
+   gQcomKeypadDeviceGuid =               { 0xd7f58a0e, 0xbed2, 0x4b5a, { 0xbb, 0x43, 0x8a, 0xb2, 0x3d, 0xd0, 0xe2, 0xb0 } }
+   gEfiPlatformInfoGuid=                 { 0x3351baf7, 0x0820, 0x40df, { 0xb3, 0xfd, 0x4b, 0x7a, 0x3d, 0x43, 0x81, 0x88 } }
+   gEfiLogFSPartitionGuid              = { 0xBC0330EB, 0x3410, 0x4951, { 0xA6, 0x17, 0x03, 0x89, 0x8D, 0xBE, 0x33, 0x72 } }
+-  gEfiAblFvNameGuid=                    { 0x046fae99, 0xcf2e, 0x49ed, { 0xA6, 0xA8, 0xA1, 0x48, 0x8b, 0x7E, 0x80, 0xd3 } }
+-  gEfiMiscPartitionGuid =               { 0x82ACC91F, 0x357C, 0x4A68, { 0x9C, 0x8F, 0x68, 0x9E, 0x1B, 0x1A, 0x23, 0xA1 } }
+-  gEfiBootImgPartitionGuid =            { 0x20117f86, 0xe985, 0x4357, { 0xb9, 0xee, 0x37, 0x4b, 0xc1, 0xd8, 0x48, 0x7d } }
+-  gEfiRecoveryImgPartitionGuid =        { 0x9D72D4E4, 0x9958, 0x42DA, { 0xAC, 0x26, 0xBE, 0xA7, 0xA9, 0x0B, 0x04, 0x34 } }
+-  gEfiSystemPartitionGuid =             { 0x97D7B011, 0x54DA, 0x4835, { 0xB3, 0xC4, 0x91, 0x7A, 0xD6, 0xE7, 0x3D, 0x74 } }
+-  gEfiVbmetaPartitionGuid =             { 0x4b7a15d6, 0x322c, 0x42ac, { 0x81, 0x10, 0x88, 0xb7, 0xda, 0x0c, 0x5d, 0x77 } }
+-  gEfiDtboPartitionGuid =               { 0x24d0d418, 0xd31d, 0x4d8d, { 0xac, 0x2c, 0x4d, 0x43, 0x05, 0x18, 0x84, 0x50 } }
+-  gEfiDipPartitionGuid =                { 0x4114B077, 0x005D, 0x4E12, { 0xAC, 0x8C, 0xB4, 0x93, 0xBD, 0xA6, 0x84, 0xFB } }
+-  gEfiMdtpPartitionGuid =               { 0x3878408A, 0xE263, 0x4B67, { 0xB8, 0x78, 0x63, 0x40, 0xB3, 0x5B, 0x11, 0xE3 } }
+-  gBlockIoRefreshGuid =                 { 0xb1eb3d10, 0x9d67, 0x40ca, { 0x95, 0x59, 0xf1, 0x48, 0x8b, 0x1b, 0x2d, 0xdb } }
+-  gEfiRNGAlgRawGuid =                   { 0xe43176d7, 0xb6e8, 0x4827, { 0xb7, 0x84, 0x7f, 0xfd, 0xc4, 0xb6, 0x85, 0x61 } }
++  gEfiBootImgPartitionGuid            = { 0x07A28114, 0x521F, 0x4A2B, { 0x92, 0xD2, 0x15, 0x14, 0xAA, 0xF5, 0x44, 0x16 } }
++  gEfiRecoveryImgPartitionGuid        = { 0x36697139, 0x71E8, 0x45A0, { 0xAF, 0x15, 0x41, 0x36, 0x83, 0xD8, 0xAA, 0xBB } }
++  gEfiDtboPartitionGuid               = { 0x16F27F9E, 0x0C8E, 0x43E3, { 0xAC, 0xED, 0xF8, 0x90, 0x05, 0x56, 0xC6, 0xF3 } }
++  gEfiVbmetaPartitionGuid             = { 0xFE354614, 0x77DE, 0x4230, { 0xB9, 0x85, 0x51, 0xC2, 0x6F, 0xD5, 0xAC, 0x74 } }
++  gEfiMiscPartitionGuid               = { 0x82ACC91F, 0x357C, 0x4A68, { 0x9C, 0x8F, 0x68, 0x9E, 0x1B, 0x1A, 0x23, 0xA1 } }
++  gEfiDdrDebugImagePartitionGuid      = { 0x43511859, 0xC07B, 0x4EE8, { 0x95, 0x9E, 0xDD, 0x83, 0xDD, 0xE6, 0x4B, 0xA2 } }
++  gEfiSystemPartitionGuid             = { 0x97D7B011, 0x54DA, 0x4835, { 0xB3, 0xC4, 0x91, 0x7A, 0xD6, 0xE7, 0x3D, 0x74 } }
++  gEfiMdtpPartitionGuid               = { 0x3878408A, 0xE263, 0x4B67, { 0xB8, 0x78, 0x63, 0x40, 0xB3, 0x5B, 0x11, 0xE3 } }
++  gEfiDipPartitionGuid                = { 0x4114B077, 0x005D, 0x4E12, { 0xAC, 0x8C, 0xB4, 0x93, 0xBD, 0xA6, 0x84, 0xFB } }
++  gEfiAblFvNameGuid                   = { 0x046fae99, 0xcf2e, 0x49ed, { 0xA6, 0xA8, 0xA1, 0x48, 0x8b, 0x7E, 0x80, 0xd3 } }
++  gBlockIoRefreshGuid                 = { 0x8C7D2951, 0x1B2B, 0x4348, { 0xB0, 0x44, 0xD7, 0xAD, 0x93, 0x8B, 0xA1, 0xE5 } }
++  gEfiRNGAlgRawGuid                   = { 0xBA9BB06F, 0xF1C9, 0x4164, { 0xAE, 0x17, 0xFE, 0xB3, 0x0A, 0x24, 0xB6, 0x54 } }
+ 
+-[Protocols]
+-  # SCM
+-  gQcomScmProtocolGuid =                { 0x77ed108d, 0x8524, 0x4b8b, { 0x9d, 0x2e, 0x34, 0x98, 0x7a, 0xec, 0xb9, 0xc1 } }
+-  # PlatformInfo
++  # This is the GUID for EFI_PLATFORMINFO_PROTOCOL_GUID.
++  # It must match the value defined in Protocol/EFIPlatformInfo.h
++  gEfiPlatformInfoProtocolGuid        = { 0x07E9DF33, 0xD143, 0x483C, { 0xBD, 0xD7, 0xE3, 0xD7, 0xD7, 0x82, 0x34, 0x0F } }
++
++[Protocols.common]
++  gEfiSimpleTextInputExProtocolGuid =   { 0xdd9e7534, 0x7762, 0x4698, { 0x8c, 0x14, 0xf5, 0x85, 0x17, 0xa6, 0x25, 0xaa } }
++  gEfiSimpleTextInProtocolGuid =        { 0x387477c1, 0x69c7, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
++  gEfiSimpleTextOutProtocolGuid =       { 0x387477c2, 0x69c7, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
++  gEfiBlockIoProtocolGuid =             { 0x964e5b21, 0x6459, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
++  gEfiLoadedImageProtocolGuid =         { 0x5B1B31A1, 0x9562, 0x11d2, { 0x8E, 0x3F, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B } }
++  gEfiDevicePathToTextProtocolGuid =    { 0x0379be4e, 0xd706, 0x437d, { 0xb0, 0x37, 0xed, 0xb8, 0x2f, 0xb7, 0x72, 0xa4 } }
++  gEfiDevicePathProtocolGuid =          { 0x09576e91, 0x6d3f, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
++  gEfiDevicePathFromTextProtocolGuid =  { 0x05c99a21, 0xc70f, 0x4ad2, { 0x8a, 0x5f, 0x35, 0xdf, 0x33, 0x43, 0xf5, 0x1e } }
++  gEfiSimpleFileSystemProtocolGuid =    { 0x964e5b22, 0x6459, 0x11d2, { 0x8e, 0x39, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
++  gEfiLoadFileProtocolGuid =            { 0x56EC3091, 0x954C, 0x11d2, { 0x8E, 0x3F, 0x00, 0xA0, 0xC9, 0x69, 0x72, 0x3B } }
++  gEfiDiskIoProtocolGuid =              { 0xCE345171, 0xBA0B, 0x11d2, { 0x8e, 0x4F, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x3b } }
++  gEfiUsbIoProtocolGuid =               { 0x2B2F68D6, 0x0CD2, 0x44cf, { 0x8E, 0x8B, 0xBB, 0xA2, 0x0B, 0x1B, 0x5B, 0x75 } }
+   gEfiPlatformInfoProtocolGuid =        { 0x157a5c45, 0x21b2, 0x43c5, { 0xba, 0x7c, 0x82, 0x2f, 0xee, 0x5f, 0xe5, 0x99 } }
+-  # Sdcc Card Info
+   gEfiMemCardInfoProtocolGuid =        { 0x85c1f7d2, 0xbce6, 0x4f31, { 0x8f, 0x4d, 0xd3, 0x7e, 0x03, 0xd0, 0x5e, 0xaa } }
+-  # USB Function
+   gEfiUsbfnIoProtocolGuid =             { 0x32d2963a, 0xfe5d, 0x4f30, { 0xb6, 0x33, 0x6e, 0x5d, 0xc5, 0x58,  0x3, 0xcc } }
+-  # ChipInfo
+   gEfiChipInfoProtocolGuid =            { 0xb0760469, 0x970c, 0x487a, { 0xa4, 0xb5, 0x28, 0xdb, 0x7b, 0x45, 0xce, 0xf1 } }
+   gEfiPartitionRecordGuid =             { 0xfe2555be, 0xd716, 0x4686, { 0xb9, 0xd0, 0x79, 0xdb, 0x59, 0x21, 0xb7, 0x0d } }
+-  # PMIC VERSION
+   gQcomPmicVersionProtocolGuid =        { 0x4684800a, 0x2755, 0x4edc, { 0xb4, 0x43, 0x7f, 0x8c, 0xeb, 0x32, 0x39, 0xd3 } }
+   # Guid for Fastboot
+   gEfiUsbDeviceProtocolGuid =           { 0xd9d9ce48, 0x44b8, 0x4f49, { 0x8e, 0x3e, 0x2a, 0x3b, 0x92, 0x7d, 0xc6, 0xc1 } }
+@@ -125,6 +135,8 @@
+   gChargerExProtocolGuid =              { 0x6edc8a6d, 0x2663, 0x43cd, { 0x90, 0xff, 0x46, 0x21, 0xff, 0xd1, 0x0d, 0xf5 } }
+   # Pon Reason Protocol
+   gQcomPmicPonProtocolGuid =            { 0x97044b58, 0xfea4, 0x4ad0, { 0x9d, 0xb, 0xe4, 0x17, 0xd6, 0xf, 0x11, 0xa1 }}
++  # PMIC RTC Protocol
++  gQcomPmicRtcProtocolGuid =            { 0x1b596d0d, 0x481f, 0xcb9b, { 0xa3, 0x05, 0x34, 0x82, 0x6d, 0x76, 0xc1, 0x53 } }
+   # Throttle limit Protocol
+   gEfiLimitsProtocolGuid =              { 0x79d6c879, 0x725e, 0x489e, { 0xa0, 0xa9, 0x27, 0xef, 0xa5, 0xdf, 0xcb, 0x35 } }
+   # VerifiedBoot Protocol
+@@ -133,6 +145,7 @@
+   gEfiSPSSProtocolGuid =            { 0xa322ff2c, 0x6d1a, 0x44de, { 0xa4, 0x70, 0xc0, 0xa8, 0x9e, 0x48, 0xc2, 0xe6 } }
+   # Scm mode switch Protocol
+   gQcomScmModeSwithProtocolGuid =       { 0xf57f73ed, 0x0afc, 0x4723, { 0x93, 0x74, 0x2c, 0xeb, 0xc0, 0x19, 0x8e, 0xf9 } }
++  gQcomScmProtocolGuid =                { 0x77ed108d, 0x8524, 0x4b8b, { 0x9d, 0x2e, 0x34, 0x98, 0x7a, 0xec, 0xb9, 0xc1 } }
+   # Qseecom Protocol
+   gQcomQseecomProtocolGuid =            { 0xa74862ce, 0x680f, 0x4fe1, { 0xa3, 0x11, 0xdf, 0x41, 0xf4, 0x3, 0x3, 0x91 } }
+   # Mdtp Protocol

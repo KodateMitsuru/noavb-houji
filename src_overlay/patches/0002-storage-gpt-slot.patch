@@ -1,0 +1,2942 @@
+--- a/Include/Library/DeviceInfo.h
++++ b/Include/Library/DeviceInfo.h
+@@ -53,7 +53,7 @@
+  * GRANTED BY THIS LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT
+  * HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+  * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+- * MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
++ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+  * IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
+  * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+  * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+@@ -122,6 +122,9 @@
+   UINT8 FrsSec[DICE_HIDDEN_SIZE]; /*Holds plain secret*/
+ } DeviceInfo;
+ 
++STATIC_ASSERT (OFFSET_OF (DeviceInfo, rollback_index) == 2200, "rollback_index offset mismatch");
++STATIC_ASSERT (sizeof (DeviceInfo) == 3272, "DeviceInfo size mismatch");
++
+ struct verified_boot_verity_mode {
+   BOOLEAN verity_mode_enforcing;
+   CHAR8 *name;
+--- a/Include/Library/LinuxLoaderLib.h
++++ b/Include/Library/LinuxLoaderLib.h
+@@ -262,4 +262,15 @@
+ }
+ #endif
+ 
++EFI_STATUS
++FlushMuRingLogToLogFs (IN CONST CHAR8 *StageTag OPTIONAL);
++
++EFI_STATUS
++FlushPrevLogsToLogFs (VOID);
++
++EFI_PHYSICAL_ADDRESS
++GetLiveMuRingLogAddress (VOID);
++
++VOID
++SealLiveMuRingLogAt (IN EFI_PHYSICAL_ADDRESS LiveRingAddr);
+ #endif
+--- a/Include/Library/PartitionTableUpdate.h
++++ b/Include/Library/PartitionTableUpdate.h
+@@ -112,16 +112,21 @@
+ #define MAX_GPT_NAME_SIZE 72
+ 
+ /* GPT Offsets */
++#define GPT_REVISION_OFFSET 8
+ #define HEADER_SIZE_OFFSET 12
+ #define HEADER_CRC_OFFSET 16
++#define GPT_RESERVED_OFFSET 20
+ #define PRIMARY_HEADER_OFFSET 24
+ #define BACKUP_HEADER_OFFSET 32
+ #define FIRST_USABLE_LBA_OFFSET 40
+ #define LAST_USABLE_LBA_OFFSET 48
++#define GPT_DISK_GUID_OFFSET 56
+ #define PARTITION_ENTRIES_OFFSET 72
+ #define PARTITION_COUNT_OFFSET 80
+ #define PENTRY_SIZE_OFFSET 84
+ #define PARTITION_CRC_OFFSET 88
++#define GPT_REVISION_1_0 0x00010000U
++#define PARTITION_ENTRY_FIRST_LBA 32
+ #define PARTITION_ENTRY_LAST_LBA 40
+ #define PARTITION_TYPE_GUID_SIZE 4
+ #define UNIQUE_PARTITION_GUID_SIZE 16
+@@ -214,12 +219,25 @@
+ VOID
+ SetMultiSlotBootVal (BOOLEAN Val);
+ 
++typedef enum {
++  GPT_IMAGE_KIND_INVALID = 0,
++  GPT_IMAGE_KIND_BOTH,
++  GPT_IMAGE_KIND_MAIN_ONLY,
++  GPT_IMAGE_KIND_BACKUP_ONLY,
++} GPT_IMAGE_KIND;
++
++typedef VOID (*GPT_UPDATE_INFO_CB) (IN CONST CHAR8 *Msg);
++
+ struct GptHeaderData {
++  UINT64 MyLba;
++  UINT64 AlternateLba;
+   UINT64 FirstUsableLba;
++  UINT64 LastUsableLba;
++  UINT64 PartitionEntryLba;
+   UINT32 PartEntrySz;
+   UINT32 HeaderSz;
+   UINT32 MaxPtCnt;
+-  UINT64 LastUsableLba;
++  UINT32 PartEntryCrc;
+ };
+ 
+ struct PartitionEntry {
+@@ -237,7 +255,13 @@
+ UpdatePartitionTable (UINT8 *GptImage,
+                       UINT32 Sz,
+                       INT32 Lun,
+-                      struct StoragePartInfo *Ptable);
++                      struct StoragePartInfo *Ptable,
++                      BOOLEAN EraseLun,
++                      BOOLEAN AllowSingleSidedGpt,
++                      GPT_IMAGE_KIND *DetectedKind OPTIONAL,
++                      GPT_UPDATE_INFO_CB InfoCb OPTIONAL,
++                      CHAR8 *ErrMsg OPTIONAL,
++                      UINTN ErrMsgSize);
+ UINT32 GetPartitionLunFromIndex (UINT32);
+ INT32
+ GetPartitionIdxInLun (CHAR16 *Pname, UINT32 Lun);
+@@ -258,6 +282,7 @@
+ BOOLEAN IsCurrentSlotBootable (VOID);
+ EFI_STATUS HandleActiveSlotUnbootable (BOOLEAN ForceBootAlternateSlot);
+ EFI_STATUS ClearUnbootable (VOID);
++EFI_STATUS MarkCurrentSlotSuccessful (VOID);
+ BOOLEAN IsABRetryCountUpdateRequired (VOID);
+ UINT32 PartitionVerifyMibibImage (UINT8 *Image);
+ UINT64 GetPartitionSize (EFI_BLOCK_IO_PROTOCOL *BlockIo);
+--- a/Library/BootLib/Board.c
++++ b/Library/BootLib/Board.c
+@@ -234,7 +234,7 @@
+   if (EFI_ERROR (Status))
+     return Status;
+   Status = pChipInfoProtocol->GetChipId (pChipInfoProtocol,
+-                                         &platform_board_info->RawChipId);
++                                         (EFIChipInfoIdType *)&platform_board_info->RawChipId);
+   if (EFI_ERROR (Status))
+     return Status;
+   Status = pChipInfoProtocol->GetChipVersion (
+@@ -382,10 +382,8 @@
+   case NVME:
+     HandleFilter.RootDeviceType = &gEfiNvme0Guid;
+     break;
+-  case VBLK:
+-    HandleFilter.RootDeviceType = &gVirtioMmioTransportGuid;
+-    break;
+   case UNKNOWN:
++  default:
+     DEBUG ((EFI_D_ERROR, "Device type unknown\n"));
+     return Status;
+   }
+@@ -749,6 +747,10 @@
+   UINT32 SerialNo;
+   MemCardType Type = EMMC;
+ 
++  if ((StrSerialNum == NULL) || (Len == 0)) {
++    return EFI_INVALID_PARAMETER;
++  }
++
+   Type = CheckRootDeviceType ();
+   if ((Type == UNKNOWN) ||
+         (Type == VBLK)) {
+@@ -980,7 +982,7 @@
+   Status = gBS->LocateProtocol (&gEfiSoftSkuProtocolGuid, NULL,
+                                        (VOID **)&pSoftSkuProtocol);
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((EFI_D_ERROR,
++    DEBUG ((EFI_D_INFO,
+           "Locate EFI_SOFTSKU_Protocol failed, Status = (0x%x)\r\n", Status));
+     return;
+   }
+--- a/Library/BootLib/BootStats.c
++++ b/Library/BootLib/BootStats.c
+@@ -74,6 +74,7 @@
+ STATIC UINT64 SharedImemAddress;
+ STATIC UINT64 MpmTimerBase;
+ STATIC UINT64 BsImemAddress;
++STATIC BOOLEAN SharedImemMissing = FALSE;
+ 
+ VOID
+ BootStatsSetInitTimeStamp ()
+@@ -82,12 +83,16 @@
+ 
+   UINTN DataSize = sizeof (SharedImemAddress);
+ 
++  if (SharedImemMissing) {
++    return;
++  }
+   if (!SharedImemAddress) {
+     Status =
+         gRT->GetVariable ((CHAR16 *)L"Shared_IMEM_Base", &gQcomTokenSpaceGuid,
+                           NULL, &DataSize, &SharedImemAddress);
+     if (Status != EFI_SUCCESS) {
+-      DEBUG ((EFI_D_ERROR, "Failed to get Shared IMEM base, %r\n", Status));
++      SharedImemMissing = TRUE;
++      DEBUG ((EFI_D_INFO, "BootStats: Shared_IMEM_Base not present (%r), skipping\n", Status));
+       return;
+     }
+   }
+@@ -103,12 +108,16 @@
+ 
+   UINTN DataSize = sizeof (SharedImemAddress);
+ 
++  if (SharedImemMissing) {
++    return;
++  }
+   if (!SharedImemAddress) {
+     Status =
+         gRT->GetVariable ((CHAR16 *)L"Shared_IMEM_Base", &gQcomTokenSpaceGuid,
+                           NULL, &DataSize, &SharedImemAddress);
+     if (Status != EFI_SUCCESS) {
+-      DEBUG ((EFI_D_ERROR, "Failed to get Shared IMEM base, %r\n", Status));
++      SharedImemMissing = TRUE;
++      DEBUG ((EFI_D_INFO, "BootStats: Shared_IMEM_Base not present (%r), skipping\n", Status));
+       return;
+     }
+   }
+--- a/Library/BootLib/DeviceInfo.c
++++ b/Library/BootLib/DeviceInfo.c
+@@ -80,13 +80,25 @@
+ VOID
+ GetBootloaderVersion (CHAR8 *BootloaderVersion, UINT32 Len)
+ {
+-  AsciiSPrint (BootloaderVersion, Len, "%a", DevInfo.bootloader_version);
++  if ((BootloaderVersion == NULL) || (Len == 0)) {
++    return;
++  }
++
++  DevInfo.bootloader_version[MAX_VERSION_LEN - 1] = '\0';
++  AsciiSPrint (BootloaderVersion, Len, "%a",
++               (DevInfo.bootloader_version[0] != '\0') ? DevInfo.bootloader_version : "unknown");
+ }
+ 
+ VOID
+ GetRadioVersion (CHAR8 *RadioVersion, UINT32 Len)
+ {
+-  AsciiSPrint (RadioVersion, Len, "%a", DevInfo.radio_version);
++  if ((RadioVersion == NULL) || (Len == 0)) {
++    return;
++  }
++
++  DevInfo.radio_version[MAX_VERSION_LEN - 1] = '\0';
++  AsciiSPrint (RadioVersion, Len, "%a",
++               (DevInfo.radio_version[0] != '\0') ? DevInfo.radio_version : "unknown");
+ }
+ 
+ EFI_STATUS
+@@ -255,26 +267,26 @@
+   EFI_STATUS Status = EFI_SUCCESS;
+ 
+   if (!StrCmp ((CONST CHAR16 *)Pname, (CONST CHAR16 *)L"bootloader")) {
+-    AsciiStrnCpyS (DevInfo.bootloader_version, MAX_VERSION_LEN, PRODUCT_NAME,
+-                   AsciiStrLen (PRODUCT_NAME));
++    AsciiStrnCpyS (DevInfo.bootloader_version, MAX_VERSION_LEN, FixedPcdGetPtr(PcdABLProduct),
++                   AsciiStrLen (FixedPcdGetPtr(PcdABLProduct)));
+     AsciiStrnCatS (DevInfo.bootloader_version, MAX_VERSION_LEN, "-",
+                    AsciiStrLen ("-"));
+     AsciiStrnCatS (DevInfo.bootloader_version, MAX_VERSION_LEN, ImgVersion,
+                    AsciiStrLen (ImgVersion));
+   } else {
+-    AsciiStrnCpyS (DevInfo.radio_version, MAX_VERSION_LEN, PRODUCT_NAME,
+-                   AsciiStrLen (PRODUCT_NAME));
++    AsciiStrnCpyS (DevInfo.radio_version, MAX_VERSION_LEN, FixedPcdGetPtr(PcdABLProduct),
++                   AsciiStrLen (FixedPcdGetPtr(PcdABLProduct)));
+     AsciiStrnCatS (DevInfo.radio_version, MAX_VERSION_LEN, "-",
+                    AsciiStrLen ("-"));
+     AsciiStrnCatS (DevInfo.radio_version, MAX_VERSION_LEN, ImgVersion,
+                    AsciiStrLen (ImgVersion));
+   }
+ 
+-  Status =
++  /*Status =
+       ReadWriteDeviceInfo (WRITE_CONFIG, (VOID *)&DevInfo, sizeof (DevInfo));
+   if (Status != EFI_SUCCESS) {
+     DEBUG ((EFI_D_ERROR, "Unable to Write Device Info: %r\n", Status));
+-  }
++  }*/
+   return Status;
+ }
+ 
+@@ -332,18 +344,108 @@
+ }
+ #endif
+ 
++STATIC EFI_STATUS
++ReadDevInfoFromPartition (OUT DeviceInfo *OutDevInfo)
++{
++  EFI_STATUS Status;
++  EFI_BLOCK_IO_PROTOCOL *BlkIo = NULL;
++  PartiSelectFilter HandleFilter;
++  HandleInfo HandleInfoList[1];
++  UINT32 MaxHandles = ARRAY_SIZE (HandleInfoList);
++  UINT32 BlkIOAttrib = 0;
++  CHAR16 DevInfoLabel[] = L"devinfo";
++  UINT32 BlockSize;
++  UINTN AlignedSize;
++  VOID *Buf = NULL;
++
++  if (OutDevInfo == NULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  BlkIOAttrib = BLK_IO_SEL_MEDIA_TYPE_NON_REMOVABLE |
++                BLK_IO_SEL_PARTITIONED_GPT |
++                BLK_IO_SEL_MATCH_PARTITION_LABEL;
++
++  gBS->SetMem (&HandleFilter, sizeof (HandleFilter), 0);
++  HandleFilter.PartitionLabel = DevInfoLabel;
++
++  Status = GetBlkIOHandles (BlkIOAttrib, &HandleFilter, HandleInfoList, &MaxHandles);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR, "devinfo GetBlkIOHandles failed: %r\n", Status));
++    return Status;
++  }
++
++  if (MaxHandles == 0) {
++    DEBUG ((EFI_D_ERROR, "devinfo partition not found\n"));
++    return EFI_NOT_FOUND;
++  }
++
++  BlkIo = HandleInfoList[0].BlkIo;
++  if ((BlkIo == NULL) || (BlkIo->Media == NULL) || (BlkIo->Media->BlockSize == 0)) {
++    return EFI_DEVICE_ERROR;
++  }
++
++  BlockSize = BlkIo->Media->BlockSize;
++  AlignedSize = ((sizeof (DeviceInfo) + BlockSize - 1) / BlockSize) * BlockSize;
++
++  Buf = AllocateZeroPool (AlignedSize);
++  if (Buf == NULL) {
++    DEBUG ((EFI_D_ERROR, "Failed to allocate buffer for devinfo partition\n"));
++    return EFI_OUT_OF_RESOURCES;
++  }
++
++  Status = BlkIo->ReadBlocks (BlkIo, BlkIo->Media->MediaId, 0, AlignedSize, Buf);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR, "Failed to read devinfo partition: %r\n", Status));
++    FreePool (Buf);
++    return Status;
++  }
++
++  if (CompareMem (Buf, DEVICE_MAGIC, DEVICE_MAGIC_SIZE) != 0) {
++    DEBUG ((EFI_D_ERROR, "devinfo partition magic mismatch\n"));
++    FreePool (Buf);
++    return EFI_NOT_FOUND;
++  }
++
++  gBS->CopyMem (OutDevInfo, Buf, sizeof (DeviceInfo));
++  FreePool (Buf);
++  return EFI_SUCCESS;
++}
++
+ EFI_STATUS DeviceInfoInit (VOID)
+ {
+   EFI_STATUS Status = EFI_SUCCESS;
+ 
+   if (FirstReadDevInfo) {
++    gBS->SetMem (&DevInfo, sizeof (DevInfo), 0);
+     Status =
+         ReadWriteDeviceInfo (READ_CONFIG, (VOID *)&DevInfo, sizeof (DevInfo));
+-    if (Status != EFI_SUCCESS) {
+-      DEBUG ((EFI_D_ERROR, "Unable to Read Device Info: %r\n", Status));
+-      return Status;
++    if (!EFI_ERROR (Status) &&
++        (CompareMem (DevInfo.magic, DEVICE_MAGIC, DEVICE_MAGIC_SIZE) == 0)) {
++    } else {
++      DEBUG ((EFI_D_INFO,
++              "Unable to Read Device Info via VBRwDeviceState (%r), trying devinfo\n",
++              Status));
++      gBS->SetMem (&DevInfo, sizeof (DevInfo), 0);
++      Status = ReadDevInfoFromPartition (&DevInfo);
++      if (!EFI_ERROR (Status)) {
++      } else {
++        DEBUG ((EFI_D_ERROR,
++                "Unable to Read devinfo partition (%r), using read-only defaults\n",
++                Status));
++        gBS->SetMem (&DevInfo, sizeof (DevInfo), 0);
++        gBS->CopyMem (DevInfo.magic, DEVICE_MAGIC, DEVICE_MAGIC_SIZE);
++        DevInfo.is_unlocked = !IsSecureBootEnabled ();
++        DevInfo.is_unlock_critical = DevInfo.is_unlocked;
++        DevInfo.is_charger_screen_enabled = FALSE;
++        DevInfo.verity_mode = TRUE;
++        Status = EFI_SUCCESS;
++      }
+     }
+ 
++    DevInfo.bootloader_version[MAX_VERSION_LEN - 1] = '\0';
++    DevInfo.radio_version[MAX_VERSION_LEN - 1] = '\0';
++
+ #ifdef AUTO_VIRT_ABL
+     if (DevInfo.IsResetDeviceState == TRUE) {
+       DEBUG ((EFI_D_VERBOSE, "Call ResetDeviceStateAndRecovery\n"));
+@@ -383,12 +485,7 @@
+     }
+     DevInfo.is_charger_screen_enabled = FALSE;
+     DevInfo.verity_mode = TRUE;
+-    Status =
+-        ReadWriteDeviceInfo (WRITE_CONFIG, (VOID *)&DevInfo, sizeof (DevInfo));
+-    if (Status != EFI_SUCCESS) {
+-      DEBUG ((EFI_D_ERROR, "Unable to Write Device Info: %r\n", Status));
+-      return Status;
+-    }
++    /* Keep strictly read-only during init so RPMB/devinfo is never overwritten. */
+   }
+ 
+   return Status;
+--- a/Library/BootLib/LinuxLoaderLib.c
++++ b/Library/BootLib/LinuxLoaderLib.c
+@@ -64,7 +64,11 @@
+ 
+ #include "LinuxLoaderLib.h"
+ #include "AutoGen.h"
++#include <Guid/FileInfo.h>
++#include <Guid/FileSystemInfo.h>
++#include <Library/ArmLib.h>
+ #include <Library/BootLinux.h>
++#include <Library/MemoryMapHelperLib.h>
+ #include <FastbootLib/FastbootCmds.h>
+ 
+ /* Volume Label size 11 chars, round off to 16 */
+@@ -608,9 +612,7 @@
+        have chance to champ in and doing work in parallel.
+       */
+ 
+-    if (!IsFlashSplitNeeded ()) {
+-      WriteUnitSize = DivMsgBufSize;
+-    }
++    WriteUnitSize = DivMsgBufSize;
+ 
+     LeftSize = DivMsgBufSize;
+     while (LeftSize > 0) {
+@@ -797,15 +799,94 @@
+   return Status;
+ }
+ 
++STATIC EFI_STATUS
++ZeroPartitionRegion (
++  IN EFI_BLOCK_IO_PROTOCOL *BlockIo,
++  IN UINT64                OffsetBytes,
++  IN UINT64                LengthBytes
++  )
++{
++  EFI_STATUS Status = EFI_SUCCESS;
++  UINT32     BlockSize;
++  UINT64     ChunkBytes;
++  UINT64     Remaining;
++  UINT64     CurOffset;
++  VOID       *ZeroBuf;
++
++  if ((BlockIo == NULL) || (BlockIo->Media == NULL) ||
++      (BlockIo->Media->BlockSize == 0)) {
++    return EFI_INVALID_PARAMETER;
++  }
++  if (LengthBytes == 0) {
++    return EFI_SUCCESS;
++  }
++
++  BlockSize = BlockIo->Media->BlockSize;
++  if (((OffsetBytes % BlockSize) != 0) || ((LengthBytes % BlockSize) != 0)) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  ChunkBytes = 1024ULL * 1024ULL;
++  if (LengthBytes < ChunkBytes) {
++    ChunkBytes = LengthBytes;
++  }
++  ChunkBytes = (ChunkBytes / BlockSize) * BlockSize;
++  if (ChunkBytes < BlockSize) {
++    ChunkBytes = BlockSize;
++  }
++
++  ZeroBuf = AllocateZeroPool ((UINTN)ChunkBytes);
++  if (ZeroBuf == NULL) {
++    ChunkBytes = BlockSize;
++    ZeroBuf = AllocateZeroPool ((UINTN)ChunkBytes);
++    if (ZeroBuf == NULL) {
++      return EFI_OUT_OF_RESOURCES;
++    }
++  }
++
++  Remaining = LengthBytes;
++  CurOffset = OffsetBytes;
++  while (Remaining > 0) {
++    UINTN WriteLen = (Remaining < ChunkBytes) ? (UINTN)Remaining : (UINTN)ChunkBytes;
++    WriteLen = (WriteLen / BlockSize) * BlockSize;
++    if (WriteLen == 0) {
++      break;
++    }
++    Status = BlockIo->WriteBlocks (BlockIo,
++                                   BlockIo->Media->MediaId,
++                                   CurOffset / BlockSize,
++                                   WriteLen,
++                                   ZeroBuf);
++    if (EFI_ERROR (Status)) {
++      break;
++    }
++    CurOffset += WriteLen;
++    Remaining -= WriteLen;
++  }
++
++  FreePool (ZeroBuf);
++  return Status;
++}
++
+ EFI_STATUS
+ ErasePartition (EFI_BLOCK_IO_PROTOCOL *BlockIo, EFI_HANDLE *Handle)
+ {
+   EFI_STATUS Status;
+   EFI_ERASE_BLOCK_TOKEN EraseToken;
+   EFI_ERASE_BLOCK_PROTOCOL *EraseProt = NULL;
+-  UINTN PartitionSize;
++  UINT64 PartitionSize;
++  UINT32 BlockSize;
++  UINT64 HeadBytes = 0;
++  UINT64 TailBytes = 0;
++  UINT64 TailOffset = 0;
+   UINTN TokenIndex;
+ 
++  if ((BlockIo == NULL) || (BlockIo->Media == NULL) ||
++      (BlockIo->Media->BlockSize == 0)) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  BlockSize = BlockIo->Media->BlockSize;
+   PartitionSize = GetPartitionSize (BlockIo);
+   if (!PartitionSize) {
+     return EFI_BAD_BUFFER_SIZE;
+@@ -814,26 +895,59 @@
+   Status = gBS->HandleProtocol (Handle, &gEfiEraseBlockProtocolGuid,
+                                 (VOID **)&EraseProt);
+   if (Status != EFI_SUCCESS) {
+-    DEBUG ((EFI_D_ERROR, "Unable to locate Erase block protocol handle: %r\n",
++    DEBUG ((EFI_D_WARN,
++            "ErasePartition: EraseBlockProtocol unavailable (%r), falling back to zero-wipe\n",
+             Status));
+-    return Status;
+-  }
+-
+-  gBS->SetMem ((VOID *)&EraseToken, sizeof (EraseToken), 0);
+-  Status = EraseProt->EraseBlocks (BlockIo, BlockIo->Media->MediaId, 0,
+-                                   &EraseToken, PartitionSize);
+-  if (Status != EFI_SUCCESS) {
+-    DEBUG ((EFI_D_ERROR, "Unable to Erase Block: %r\n", Status));
+-    return Status;
+   } else {
+-    /* handle the event */
+-    if (EraseToken.Event != NULL) {
++    gBS->SetMem ((VOID *)&EraseToken, sizeof (EraseToken), 0);
++    Status = EraseProt->EraseBlocks (BlockIo, BlockIo->Media->MediaId, 0,
++                                     &EraseToken, PartitionSize);
++    if (Status != EFI_SUCCESS) {
++      DEBUG ((EFI_D_WARN,
++              "ErasePartition: EraseBlocks returned %r, continuing with zero-wipe\n",
++              Status));
++    } else if (EraseToken.Event != NULL) {
+       DEBUG ((EFI_D_INFO,
+               "Waiting for the erase event to signal the completion\n"));
+       gBS->WaitForEvent (1, &EraseToken.Event, &TokenIndex);
+     }
+   }
+ 
++  HeadBytes = MIN (4ULL * 1024ULL * 1024ULL, PartitionSize);
++  HeadBytes = (HeadBytes / BlockSize) * BlockSize;
++  if ((HeadBytes == 0) && (PartitionSize >= BlockSize)) {
++    HeadBytes = BlockSize;
++  }
++  Status = ZeroPartitionRegion (BlockIo, 0, HeadBytes);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR, "ErasePartition: head zero-wipe failed: %r\n", Status));
++    return Status;
++  }
++
++  if (PartitionSize > HeadBytes) {
++    TailBytes = MIN (1ULL * 1024ULL * 1024ULL, PartitionSize - HeadBytes);
++    TailBytes = (TailBytes / BlockSize) * BlockSize;
++    if (TailBytes > 0) {
++      TailOffset = (PartitionSize - TailBytes) & ~((UINT64)BlockSize - 1ULL);
++      if (TailOffset >= HeadBytes) {
++        Status = ZeroPartitionRegion (BlockIo, TailOffset, TailBytes);
++        if (EFI_ERROR (Status)) {
++          DEBUG ((EFI_D_ERROR, "ErasePartition: tail zero-wipe failed: %r\n", Status));
++          return Status;
++        }
++      } else {
++        TailBytes = 0;
++      }
++    }
++  }
++
++  if (BlockIo->FlushBlocks != NULL) {
++    BlockIo->FlushBlocks (BlockIo);
++  }
++
++  DEBUG ((EFI_D_INFO,
++          "ErasePartition: zeroed head=0x%lx tail=0x%lx (part=0x%lx)\n",
++          HeadBytes, TailBytes, PartitionSize));
+   return EFI_SUCCESS;
+ }
+ 
+@@ -910,3 +1024,774 @@
+ 
+   return Status;
+ }
++
++#define LOGFS_MU_RING_LOG_MAGIC     0x474C554DU /* 'MULG' */
++#define LOGFS_PREV_RING_LOG_MAGIC   0x474F4C50U /* 'PLOG' */
++#define LOGFS_MU_RING_LOG_SEALED_MAGIC 0x444C534DU /* 'MSLD' */
++#define LOGFS_MU_RING_LOG_CAPACITY  0xFFF0U
++#define LOGFS_FASTBOOT_DIR          L"FASTBOOT"
++#define LOGFS_INDEX_FILE            L"INDEX.TXT"
++#define LOGFS_SLOT_NAME_FMT         L"FBLOG%u.TXT"
++#define LOGFS_PREVLOG_FILE          L"PREVLOG.TXT"
++#define LOGFS_MAX_SLOTS             8U
++#define LOGFS_MIN_FREE_RESERVE      (1024ULL * 1024ULL)
++#define LOGFS_HEADER_MAX_BYTES      160U
++
++#define LOGFS_LIVE_RING_OFFSET      0x00100000U
++#define LOGFS_PREV_RING_OFFSET      0x00110000U
++#define LOGFS_KERNEL_LOG_MIN_SIZE   0x00120000U
++#define LOGFS_RAMOOPS_SIG           0x43474244U /* 'DBGC' */
++#define LOGFS_RAMOOPS_RECORD_SIZE   0x00020000U
++#define LOGFS_RAMOOPS_RECORD_COUNT  6U
++#define LOGFS_RAMOOPS_CONSOLE_OFF   0x000C0000U
++#define LOGFS_RAMOOPS_CONSOLE_SIZE  0x00040000U
++#define LOGFS_KERNEL_DIR            L"KERNEL"
++#define LOGFS_KLOG_NAME_FMT         L"KLOG%u.TXT"
++#define LOGFS_KPANIC_FILE           L"KPANIC.TXT"
++#define LOGFS_KLOG_MAX_SLOTS        4U
++
++typedef struct {
++  UINT32 Magic;
++  UINT32 WriteIdx;
++  UINT32 TotalWritten;
++  UINT32 Capacity;
++  UINT8  Data[LOGFS_MU_RING_LOG_CAPACITY];
++} LOGFS_MU_RING_LOG;
++
++typedef struct {
++  UINT32 Sig;
++  UINT32 Start;
++  UINT32 Size;
++  UINT8  Data[];
++} RAMOOPS_PERSISTENT_BUFFER;
++
++STATIC BOOLEAN mLogFsFlushing = FALSE;
++STATIC INT32   mLogFsBootSlot = -1;
++STATIC UINT32  mLogFsLastTotalWritten = 0;
++
++STATIC EFI_STATUS
++LocateLogFsVolume (IN BOOLEAN AllowConnect,
++                   OUT EFI_SIMPLE_FILE_SYSTEM_PROTOCOL **OutFs)
++{
++  EFI_STATUS Status;
++  PartiSelectFilter FilterData;
++  HandleInfo HandleInfoList[1];
++  UINT32 MaxHandles = 1;
++  UINT32 BaseAttrib = BLK_IO_SEL_MEDIA_TYPE_NON_REMOVABLE |
++                      BLK_IO_SEL_PARTITIONED_GPT |
++                      BLK_IO_SEL_MATCH_PARTITION_TYPE_GUID |
++                      BLK_IO_SEL_MATCH_PARTITION_LABEL;
++
++  if (OutFs == NULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++  *OutFs = NULL;
++
++  ZeroMem (&FilterData, sizeof (FilterData));
++  FilterData.PartitionType = &gEfiLogFSPartitionGuid;
++  FilterData.PartitionLabel = (CHAR16 *)L"logfs";
++
++  Status = GetBlkIOHandles (BaseAttrib | BLK_IO_SEL_SELECT_MOUNTED_FILESYSTEM,
++                            &FilterData, HandleInfoList, &MaxHandles);
++  if ((EFI_ERROR (Status) || MaxHandles == 0) && AllowConnect) {
++    MaxHandles = 1;
++    Status = GetBlkIOHandles (BaseAttrib, &FilterData, HandleInfoList, &MaxHandles);
++    if (!EFI_ERROR (Status) && MaxHandles > 0 && HandleInfoList[0].Handle != NULL) {
++      gBS->ConnectController ((EFI_HANDLE)HandleInfoList[0].Handle, NULL, NULL, TRUE);
++    }
++  }
++
++  if (EFI_ERROR (Status) || MaxHandles == 0 || HandleInfoList[0].Handle == NULL) {
++    return EFI_NOT_FOUND;
++  }
++
++  return gBS->HandleProtocol ((EFI_HANDLE)HandleInfoList[0].Handle,
++                              &gEfiSimpleFileSystemProtocolGuid,
++                              (VOID **)OutFs);
++}
++
++STATIC EFI_STATUS
++WriteTruncatedLogFsFile (IN EFI_FILE_PROTOCOL *Dir,
++                         IN CHAR16 *FileName,
++                         IN CONST VOID *Data,
++                         IN UINTN DataSize,
++                         IN OUT UINT64 *FreeSpace)
++{
++  EFI_STATUS Status;
++  EFI_FILE_PROTOCOL *File = NULL;
++  EFI_FILE_INFO *FileInfo = NULL;
++  UINTN InfoSize = 0;
++  UINT64 ExistingSize = 0;
++  UINTN Offset = 0;
++
++  if (Dir == NULL || FileName == NULL || Data == NULL || FreeSpace == NULL) {
++    return EFI_INVALID_PARAMETER;
++  }
++
++  Status = Dir->Open (Dir, &File, FileName,
++                      EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE, 0);
++  if (!EFI_ERROR (Status) && File != NULL) {
++    Status = File->GetInfo (File, &gEfiFileInfoGuid, &InfoSize, NULL);
++    if (Status == EFI_BUFFER_TOO_SMALL && InfoSize >= sizeof (EFI_FILE_INFO)) {
++      FileInfo = AllocateZeroPool (InfoSize);
++      if (FileInfo != NULL) {
++        Status = File->GetInfo (File, &gEfiFileInfoGuid, &InfoSize, FileInfo);
++      } else {
++        Status = EFI_OUT_OF_RESOURCES;
++      }
++    } else if (!EFI_ERROR (Status)) {
++      Status = EFI_DEVICE_ERROR;
++    }
++
++    if (EFI_ERROR (Status) || FileInfo == NULL) {
++      if (FileInfo != NULL) {
++        FreePool (FileInfo);
++      }
++      File->Close (File);
++      return Status;
++    }
++
++    ExistingSize = FileInfo->FileSize;
++    if (*FreeSpace + ExistingSize < (UINT64)DataSize + LOGFS_MIN_FREE_RESERVE) {
++      FreePool (FileInfo);
++      File->Close (File);
++      return EFI_VOLUME_FULL;
++    }
++
++    if (ExistingSize != 0) {
++      FileInfo->Attribute &= (EFI_FILE_VALID_ATTR & ~((UINT64)EFI_FILE_READ_ONLY));
++      FileInfo->FileSize = 0;
++      ZeroMem (&FileInfo->CreateTime, sizeof (FileInfo->CreateTime));
++      ZeroMem (&FileInfo->LastAccessTime, sizeof (FileInfo->LastAccessTime));
++      ZeroMem (&FileInfo->ModificationTime, sizeof (FileInfo->ModificationTime));
++      Status = File->SetInfo (File, &gEfiFileInfoGuid, InfoSize, FileInfo);
++      if (EFI_ERROR (Status)) {
++        FreePool (FileInfo);
++        File->Close (File);
++        return Status;
++      }
++      Status = File->SetPosition (File, 0);
++      if (EFI_ERROR (Status)) {
++        FreePool (FileInfo);
++        File->Close (File);
++        return Status;
++      }
++    }
++    FreePool (FileInfo);
++  } else if (Status == EFI_NOT_FOUND) {
++    if (*FreeSpace < (UINT64)DataSize + LOGFS_MIN_FREE_RESERVE) {
++      return EFI_VOLUME_FULL;
++    }
++    Status = Dir->Open (Dir, &File, FileName,
++                        EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
++                        0);
++    if (EFI_ERROR (Status) || File == NULL) {
++      return EFI_ERROR (Status) ? Status : EFI_DEVICE_ERROR;
++    }
++  } else {
++    return Status;
++  }
++
++  while (Offset < DataSize) {
++    UINTN Chunk = DataSize - Offset;
++    Status = File->Write (File, &Chunk, (VOID *)((CONST UINT8 *)Data + Offset));
++    if (EFI_ERROR (Status) || Chunk == 0) {
++      if (!EFI_ERROR (Status)) {
++        Status = EFI_DEVICE_ERROR;
++      }
++      File->Close (File);
++      return Status;
++    }
++    Offset += Chunk;
++  }
++
++  File->Flush (File);
++  File->Close (File);
++
++  if ((UINT64)DataSize > ExistingSize) {
++    UINT64 Delta = (UINT64)DataSize - ExistingSize;
++    *FreeSpace = (*FreeSpace > Delta) ? (*FreeSpace - Delta) : 0ULL;
++  }
++
++  return EFI_SUCCESS;
++}
++
++STATIC VOID
++ReadLogFsLastSlot (IN EFI_FILE_PROTOCOL *Dir,
++                   IN UINT32 MaxSlots,
++                   OUT UINT32 *LastSlot)
++{
++  EFI_STATUS Status;
++  EFI_FILE_PROTOCOL *File = NULL;
++  CHAR8 Buf[16];
++  UINTN ReadSize = sizeof (Buf) - 1;
++  UINT32 Val = 0;
++  BOOLEAN HasDigit = FALSE;
++
++  if (MaxSlots == 0 || LastSlot == NULL) {
++    return;
++  }
++
++  *LastSlot = MaxSlots - 1U;
++  Status = Dir->Open (Dir, &File, LOGFS_INDEX_FILE, EFI_FILE_MODE_READ, 0);
++  if (EFI_ERROR (Status) || File == NULL) {
++    return;
++  }
++
++  ZeroMem (Buf, sizeof (Buf));
++  Status = File->Read (File, &ReadSize, Buf);
++  File->Close (File);
++  if (EFI_ERROR (Status) || ReadSize == 0) {
++    return;
++  }
++
++  for (UINTN i = 0; i < ReadSize; i++) {
++    if (Buf[i] >= '0' && Buf[i] <= '9') {
++      HasDigit = TRUE;
++      Val = Val * 10U + (UINT32)(Buf[i] - '0');
++      if (Val >= MaxSlots) {
++        return;
++      }
++    } else {
++      break;
++    }
++  }
++
++  if (HasDigit && Val < MaxSlots) {
++    *LastSlot = Val;
++  }
++}
++
++STATIC VOID
++ReconstructMuRingLog (IN CONST volatile LOGFS_MU_RING_LOG *Ring,
++                      OUT UINT8 *PayloadBuf,
++                      OUT UINTN *OutLen,
++                      OUT UINT32 *OutTotalWritten,
++                      OUT BOOLEAN *OutWrapped)
++{
++  UINT32 TotalWritten = Ring->TotalWritten;
++  UINT32 WriteIdx = Ring->WriteIdx;
++
++  *OutTotalWritten = TotalWritten;
++  if (TotalWritten <= LOGFS_MU_RING_LOG_CAPACITY) {
++    *OutLen = (UINTN)TotalWritten;
++    *OutWrapped = FALSE;
++    CopyMem (PayloadBuf, (CONST VOID *)(UINTN)Ring->Data, *OutLen);
++  } else {
++    UINTN TailLen = (UINTN)LOGFS_MU_RING_LOG_CAPACITY - (UINTN)WriteIdx;
++    *OutWrapped = TRUE;
++    CopyMem (PayloadBuf, (CONST VOID *)(UINTN)&Ring->Data[WriteIdx], TailLen);
++    if (WriteIdx > 0) {
++      CopyMem (PayloadBuf + TailLen, (CONST VOID *)(UINTN)Ring->Data, (UINTN)WriteIdx);
++    }
++    *OutLen = LOGFS_MU_RING_LOG_CAPACITY;
++  }
++}
++
++STATIC VOID
++ReconstructRamoopsBuffer (IN CONST RAMOOPS_PERSISTENT_BUFFER *Buf,
++                          IN UINT32 SlotSize,
++                          OUT UINT8 *PayloadBuf,
++                          OUT UINTN *OutLen)
++{
++  UINT32 MaxData = SlotSize - (UINT32)sizeof (RAMOOPS_PERSISTENT_BUFFER);
++  UINT32 Size = Buf->Size;
++  UINT32 Start = Buf->Start;
++
++  if (Size < MaxData) {
++    *OutLen = (UINTN)Size;
++    CopyMem (PayloadBuf, Buf->Data, (UINTN)Size);
++  } else {
++    UINT32 StartIdx = (Start < MaxData) ? Start : 0U;
++    UINTN TailLen = (UINTN)(MaxData - StartIdx);
++    CopyMem (PayloadBuf, &Buf->Data[StartIdx], TailLen);
++    if (StartIdx > 0) {
++      CopyMem (PayloadBuf + TailLen, Buf->Data, (UINTN)StartIdx);
++    }
++    *OutLen = (UINTN)MaxData;
++  }
++}
++
++EFI_PHYSICAL_ADDRESS
++GetLiveMuRingLogAddress (VOID)
++{
++  ARM_MEMORY_REGION_DESCRIPTOR_EX KernelLogRegion;
++  if (!EFI_ERROR (LocateMemoryMapAreaByName ("Kernel Log", &KernelLogRegion)) &&
++      KernelLogRegion.Address != 0 &&
++      KernelLogRegion.Length >= LOGFS_KERNEL_LOG_MIN_SIZE) {
++    return KernelLogRegion.Address + LOGFS_LIVE_RING_OFFSET;
++  }
++  return 0;
++}
++
++VOID
++SealLiveMuRingLogAt (IN EFI_PHYSICAL_ADDRESS LiveRingAddr)
++{
++  if (LiveRingAddr != 0) {
++    volatile LOGFS_MU_RING_LOG *LiveRing =
++        (volatile LOGFS_MU_RING_LOG *)(UINTN)LiveRingAddr;
++    LiveRing->Magic = LOGFS_MU_RING_LOG_SEALED_MAGIC;
++    WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)LiveRing, 64U);
++  }
++}
++
++EFI_STATUS
++FlushMuRingLogToLogFs (IN CONST CHAR8 *StageTag OPTIONAL)
++{
++  EFI_STATUS Status = EFI_SUCCESS;
++  EFI_TPL CurrentTpl;
++  BOOLEAN AllowConnect;
++  ARM_MEMORY_REGION_DESCRIPTOR_EX ResvRegion;
++  CONST volatile LOGFS_MU_RING_LOG *Ring;
++  UINT8 *SnapBuf = NULL;
++  UINT8 *PayloadBuf = NULL;
++  UINTN PayloadLen = 0;
++  UINT32 TotalWritten = 0;
++  BOOLEAN Wrapped = FALSE;
++  BOOLEAN IntState;
++  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
++  EFI_FILE_PROTOCOL *Root = NULL;
++  EFI_FILE_PROTOCOL *Dir = NULL;
++  EFI_FILE_SYSTEM_INFO *FsInfo = NULL;
++  UINTN FsInfoSize = 0;
++  UINT64 FreeSpace = 0;
++  UINT32 Slot = 0;
++  BOOLEAN NeedUpdateIndex = FALSE;
++  CHAR8 HeaderBuf[LOGFS_HEADER_MAX_BYTES];
++  UINTN HeaderLen;
++  UINT8 *WriteStart;
++  UINTN TotalOut = 0;
++  CHAR16 SlotFileName[24];
++  CHAR8 IdxBuf[8];
++  UINTN IdxLen;
++
++  if (gBS == NULL || mLogFsFlushing) {
++    return EFI_SUCCESS;
++  }
++
++  CurrentTpl = gBS->RaiseTPL (TPL_HIGH_LEVEL);
++  gBS->RestoreTPL (CurrentTpl);
++  if (CurrentTpl > TPL_CALLBACK) {
++    return EFI_UNSUPPORTED;
++  }
++  AllowConnect = (CurrentTpl == TPL_APPLICATION);
++
++  mLogFsFlushing = TRUE;
++
++  Status = LocateMemoryMapAreaByName ("UEFI RESV", &ResvRegion);
++  if (EFI_ERROR (Status) || ResvRegion.Address == 0 ||
++      ResvRegion.Length < sizeof (LOGFS_MU_RING_LOG)) {
++    Status = EFI_NOT_FOUND;
++    goto Cleanup;
++  }
++
++  SnapBuf = AllocatePool (LOGFS_HEADER_MAX_BYTES + LOGFS_MU_RING_LOG_CAPACITY);
++  if (SnapBuf == NULL) {
++    Status = EFI_OUT_OF_RESOURCES;
++    goto Cleanup;
++  }
++  PayloadBuf = SnapBuf + LOGFS_HEADER_MAX_BYTES;
++
++  Ring = (CONST volatile LOGFS_MU_RING_LOG *)(UINTN)ResvRegion.Address;
++  IntState = ArmGetInterruptState ();
++  if (IntState) {
++    ArmDisableInterrupts ();
++  }
++
++  if (Ring->Magic != LOGFS_MU_RING_LOG_MAGIC ||
++      Ring->Capacity != LOGFS_MU_RING_LOG_CAPACITY ||
++      Ring->WriteIdx >= LOGFS_MU_RING_LOG_CAPACITY) {
++    if (IntState) {
++      ArmEnableInterrupts ();
++    }
++    Status = EFI_NOT_FOUND;
++    goto Cleanup;
++  }
++
++  TotalWritten = Ring->TotalWritten;
++
++  if (TotalWritten == 0 || TotalWritten == mLogFsLastTotalWritten) {
++    if (IntState) {
++      ArmEnableInterrupts ();
++    }
++    Status = EFI_SUCCESS;
++    goto Cleanup;
++  }
++
++  ReconstructMuRingLog (Ring, PayloadBuf, &PayloadLen, &TotalWritten, &Wrapped);
++
++  if (IntState) {
++    ArmEnableInterrupts ();
++  }
++
++  Status = LocateLogFsVolume (AllowConnect, &Fs);
++  if (EFI_ERROR (Status) || Fs == NULL) {
++    goto Cleanup;
++  }
++
++  Status = Fs->OpenVolume (Fs, &Root);
++  if (EFI_ERROR (Status) || Root == NULL) {
++    goto Cleanup;
++  }
++
++  Status = Root->GetInfo (Root, &gEfiFileSystemInfoGuid, &FsInfoSize, NULL);
++  if (Status == EFI_BUFFER_TOO_SMALL && FsInfoSize >= sizeof (EFI_FILE_SYSTEM_INFO)) {
++    FsInfo = AllocateZeroPool (FsInfoSize);
++    if (FsInfo != NULL) {
++      Status = Root->GetInfo (Root, &gEfiFileSystemInfoGuid, &FsInfoSize, FsInfo);
++    } else {
++      Status = EFI_OUT_OF_RESOURCES;
++    }
++  } else if (!EFI_ERROR (Status)) {
++    Status = EFI_DEVICE_ERROR;
++  }
++  if (EFI_ERROR (Status) || FsInfo == NULL) {
++    goto Cleanup;
++  }
++  FreeSpace = FsInfo->FreeSpace;
++
++  Status = Root->Open (Root, &Dir, LOGFS_FASTBOOT_DIR,
++                       EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
++                       EFI_FILE_DIRECTORY);
++  if (EFI_ERROR (Status) || Dir == NULL) {
++    goto Cleanup;
++  }
++
++  if (mLogFsBootSlot < 0) {
++    UINT32 LastSlot = LOGFS_MAX_SLOTS - 1U;
++    ReadLogFsLastSlot (Dir, LOGFS_MAX_SLOTS, &LastSlot);
++    Slot = (LastSlot + 1U) % LOGFS_MAX_SLOTS;
++    NeedUpdateIndex = TRUE;
++  } else {
++    Slot = (UINT32)mLogFsBootSlot;
++  }
++
++  HeaderLen = AsciiSPrint (
++      HeaderBuf, sizeof (HeaderBuf),
++      "=== Pakala MU_RING_LOG (slot=%u, stage=%a, total=%u, bytes=%u, wrapped=%u) ===\n",
++      Slot,
++      (StageTag != NULL) ? StageTag : "unknown",
++      TotalWritten,
++      (UINT32)PayloadLen,
++      Wrapped ? 1U : 0U);
++  if (HeaderLen >= LOGFS_HEADER_MAX_BYTES) {
++    HeaderLen = LOGFS_HEADER_MAX_BYTES - 1U;
++  }
++  WriteStart = PayloadBuf - HeaderLen;
++  CopyMem (WriteStart, HeaderBuf, HeaderLen);
++  TotalOut = HeaderLen + PayloadLen;
++
++  UnicodeSPrint (SlotFileName, sizeof (SlotFileName), LOGFS_SLOT_NAME_FMT, Slot);
++  Status = WriteTruncatedLogFsFile (Dir, SlotFileName, WriteStart, TotalOut, &FreeSpace);
++  if (!EFI_ERROR (Status)) {
++    /* Also mirror to logfs root for `fastboot oem uefilog S2.TXT`. */
++    WriteTruncatedLogFsFile (Root, L"S2.TXT", WriteStart, TotalOut, &FreeSpace);
++    if (NeedUpdateIndex) {
++      IdxLen = AsciiSPrint (IdxBuf, sizeof (IdxBuf), "%u\n", Slot);
++      WriteTruncatedLogFsFile (Dir, LOGFS_INDEX_FILE, IdxBuf, IdxLen, &FreeSpace);
++    }
++    mLogFsBootSlot = (INT32)Slot;
++    mLogFsLastTotalWritten = TotalWritten;
++
++    if (StageTag != NULL &&
++        (AsciiStrCmp (StageTag, "reboot") == 0 ||
++         AsciiStrCmp (StageTag, "shutdown") == 0)) {
++      SealLiveMuRingLogAt (GetLiveMuRingLogAddress ());
++    }
++  }
++
++Cleanup:
++  if (Dir != NULL) {
++    Dir->Flush (Dir);
++    Dir->Close (Dir);
++  }
++  if (Root != NULL) {
++    Root->Flush (Root);
++    Root->Close (Root);
++  }
++  if (FsInfo != NULL) {
++    FreePool (FsInfo);
++  }
++  if (SnapBuf != NULL) {
++    FreePool (SnapBuf);
++  }
++  mLogFsFlushing = FALSE;
++
++  if (EFI_ERROR (Status) && Status != EFI_NOT_FOUND) {
++    DEBUG ((EFI_D_ERROR, "LogFs: FlushMuRingLogToLogFs(%a) failed: %r\n",
++            (StageTag != NULL) ? StageTag : "unknown", Status));
++  } else if (!EFI_ERROR (Status) && NeedUpdateIndex && TotalOut > 0) {
++    DEBUG ((EFI_D_INFO,
++            "LogFs: saved MU_RING_LOG -> \\FASTBOOT\\FBLOG%u.TXT (%u bytes, stage=%a)\n",
++            Slot, (UINT32)TotalOut, (StageTag != NULL) ? StageTag : "unknown"));
++  }
++
++  return Status;
++}
++
++EFI_STATUS
++FlushPrevLogsToLogFs (VOID)
++{
++  EFI_STATUS Status = EFI_SUCCESS;
++  EFI_TPL CurrentTpl;
++  BOOLEAN AllowConnect;
++  ARM_MEMORY_REGION_DESCRIPTOR_EX KernelLogRegion;
++  volatile LOGFS_MU_RING_LOG *PrevRing = NULL;
++  RAMOOPS_PERSISTENT_BUFFER *ConsoleBuf = NULL;
++  RAMOOPS_PERSISTENT_BUFFER *PanicBuf[LOGFS_RAMOOPS_RECORD_COUNT];
++  BOOLEAN HasPrevRing = FALSE;
++  BOOLEAN HasKConsole = FALSE;
++  BOOLEAN HasKPanic = FALSE;
++  INT32 LastPanicIdx = -1;
++  UINT32 ConsoleMaxData = LOGFS_RAMOOPS_CONSOLE_SIZE - (UINT32)sizeof (RAMOOPS_PERSISTENT_BUFFER);
++  UINT32 RecordMaxData = LOGFS_RAMOOPS_RECORD_SIZE - (UINT32)sizeof (RAMOOPS_PERSISTENT_BUFFER);
++  UINT8 *SnapBuf = NULL;
++  UINT8 *PayloadBuf = NULL;
++  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
++  EFI_FILE_PROTOCOL *Root = NULL;
++  EFI_FILE_PROTOCOL *Dir = NULL;
++  EFI_FILE_SYSTEM_INFO *FsInfo = NULL;
++  UINTN FsInfoSize = 0;
++  UINT64 FreeSpace = 0;
++  CHAR8 HeaderBuf[LOGFS_HEADER_MAX_BYTES];
++  UINTN HeaderLen = 0;
++  UINTN PayloadLen = 0;
++  UINT8 *WriteStart = NULL;
++  UINTN TotalOut = 0;
++  UINT32 ArchivedPrevBytes = 0;
++  UINT32 ArchivedKLogSlot = 0;
++  UINT32 ArchivedKLogBytes = 0;
++  UINT32 ArchivedKPanicBytes = 0;
++  INT32 ArchivedKPanicRec = -1;
++
++  if (gBS == NULL || mLogFsFlushing) {
++    return EFI_SUCCESS;
++  }
++
++  CurrentTpl = gBS->RaiseTPL (TPL_HIGH_LEVEL);
++  gBS->RestoreTPL (CurrentTpl);
++  if (CurrentTpl > TPL_CALLBACK) {
++    return EFI_UNSUPPORTED;
++  }
++  AllowConnect = (CurrentTpl == TPL_APPLICATION);
++
++  Status = LocateMemoryMapAreaByName ("Kernel Log", &KernelLogRegion);
++  if (EFI_ERROR (Status) || KernelLogRegion.Address == 0 ||
++      KernelLogRegion.Length < LOGFS_KERNEL_LOG_MIN_SIZE) {
++    return EFI_SUCCESS;
++  }
++
++  InvalidateDataCacheRange ((VOID *)(UINTN)KernelLogRegion.Address, LOGFS_KERNEL_LOG_MIN_SIZE);
++
++  PrevRing = (volatile LOGFS_MU_RING_LOG *)(UINTN)(KernelLogRegion.Address + LOGFS_PREV_RING_OFFSET);
++  if (PrevRing->Magic == LOGFS_PREV_RING_LOG_MAGIC &&
++      PrevRing->Capacity == LOGFS_MU_RING_LOG_CAPACITY &&
++      PrevRing->WriteIdx < LOGFS_MU_RING_LOG_CAPACITY &&
++      PrevRing->TotalWritten > 0) {
++    HasPrevRing = TRUE;
++  }
++
++  ConsoleBuf = (RAMOOPS_PERSISTENT_BUFFER *)(UINTN)(KernelLogRegion.Address + LOGFS_RAMOOPS_CONSOLE_OFF);
++  if (ConsoleBuf->Sig == LOGFS_RAMOOPS_SIG &&
++      ConsoleBuf->Size > 0 &&
++      ConsoleBuf->Size <= ConsoleMaxData &&
++      ConsoleBuf->Start <= ConsoleMaxData) {
++    HasKConsole = TRUE;
++  }
++
++  for (UINT32 i = 0; i < LOGFS_RAMOOPS_RECORD_COUNT; i++) {
++    PanicBuf[i] = (RAMOOPS_PERSISTENT_BUFFER *)(UINTN)(
++        KernelLogRegion.Address + (UINTN)i * LOGFS_RAMOOPS_RECORD_SIZE);
++    if (PanicBuf[i]->Sig == LOGFS_RAMOOPS_SIG &&
++        PanicBuf[i]->Size > 0 &&
++        PanicBuf[i]->Size <= RecordMaxData &&
++        PanicBuf[i]->Start <= RecordMaxData) {
++      HasKPanic = TRUE;
++      LastPanicIdx = (INT32)i;
++    }
++  }
++
++  if (!HasPrevRing && !HasKConsole && !HasKPanic) {
++    return EFI_SUCCESS;
++  }
++
++  mLogFsFlushing = TRUE;
++
++  SnapBuf = AllocatePool (LOGFS_HEADER_MAX_BYTES + LOGFS_RAMOOPS_CONSOLE_SIZE);
++  if (SnapBuf == NULL) {
++    Status = EFI_OUT_OF_RESOURCES;
++    goto Cleanup;
++  }
++  PayloadBuf = SnapBuf + LOGFS_HEADER_MAX_BYTES;
++
++  Status = LocateLogFsVolume (AllowConnect, &Fs);
++  if (EFI_ERROR (Status) || Fs == NULL) {
++    goto Cleanup;
++  }
++
++  Status = Fs->OpenVolume (Fs, &Root);
++  if (EFI_ERROR (Status) || Root == NULL) {
++    goto Cleanup;
++  }
++
++  Status = Root->GetInfo (Root, &gEfiFileSystemInfoGuid, &FsInfoSize, NULL);
++  if (Status == EFI_BUFFER_TOO_SMALL && FsInfoSize >= sizeof (EFI_FILE_SYSTEM_INFO)) {
++    FsInfo = AllocateZeroPool (FsInfoSize);
++    if (FsInfo != NULL) {
++      Status = Root->GetInfo (Root, &gEfiFileSystemInfoGuid, &FsInfoSize, FsInfo);
++    } else {
++      Status = EFI_OUT_OF_RESOURCES;
++    }
++  } else if (!EFI_ERROR (Status)) {
++    Status = EFI_DEVICE_ERROR;
++  }
++  if (EFI_ERROR (Status) || FsInfo == NULL) {
++    goto Cleanup;
++  }
++  FreeSpace = FsInfo->FreeSpace;
++
++  if (HasPrevRing) {
++    UINT32 PrevTotal = 0;
++    BOOLEAN PrevWrapped = FALSE;
++    Status = Root->Open (Root, &Dir, LOGFS_FASTBOOT_DIR,
++                         EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
++                         EFI_FILE_DIRECTORY);
++    if (!EFI_ERROR (Status) && Dir != NULL) {
++      ReconstructMuRingLog (PrevRing, PayloadBuf, &PayloadLen, &PrevTotal, &PrevWrapped);
++      HeaderLen = AsciiSPrint (
++          HeaderBuf, sizeof (HeaderBuf),
++          "=== Pakala PREV MU_RING_LOG (total=%u, bytes=%u, wrapped=%u) ===\n",
++          PrevTotal, (UINT32)PayloadLen, PrevWrapped ? 1U : 0U);
++      if (HeaderLen >= LOGFS_HEADER_MAX_BYTES) {
++        HeaderLen = LOGFS_HEADER_MAX_BYTES - 1U;
++      }
++      WriteStart = PayloadBuf - HeaderLen;
++      CopyMem (WriteStart, HeaderBuf, HeaderLen);
++      TotalOut = HeaderLen + PayloadLen;
++
++      Status = WriteTruncatedLogFsFile (Dir, LOGFS_PREVLOG_FILE, WriteStart, TotalOut, &FreeSpace);
++      if (!EFI_ERROR (Status)) {
++        PrevRing->Magic = 0;
++        WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)PrevRing, 64);
++        ArchivedPrevBytes = (UINT32)TotalOut;
++      }
++      Dir->Flush (Dir);
++      Dir->Close (Dir);
++      Dir = NULL;
++    }
++  }
++
++  if (HasKConsole || HasKPanic) {
++    Status = Root->Open (Root, &Dir, LOGFS_KERNEL_DIR,
++                         EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
++                         EFI_FILE_DIRECTORY);
++    if (!EFI_ERROR (Status) && Dir != NULL) {
++      if (HasKConsole) {
++        UINT32 LastKSlot = LOGFS_KLOG_MAX_SLOTS - 1U;
++        UINT32 KSlot;
++        CHAR16 KSlotName[24];
++        CHAR8 IdxBuf[8];
++        UINTN IdxLen;
++
++        ReadLogFsLastSlot (Dir, LOGFS_KLOG_MAX_SLOTS, &LastKSlot);
++        KSlot = (LastKSlot + 1U) % LOGFS_KLOG_MAX_SLOTS;
++
++        ReconstructRamoopsBuffer (ConsoleBuf, LOGFS_RAMOOPS_CONSOLE_SIZE,
++                                  PayloadBuf, &PayloadLen);
++        HeaderLen = AsciiSPrint (
++            HeaderBuf, sizeof (HeaderBuf),
++            "=== Pakala KERNEL RAMOOPS CONSOLE (slot=%u, bytes=%u, start=%u) ===\n",
++            KSlot, (UINT32)PayloadLen, ConsoleBuf->Start);
++        if (HeaderLen >= LOGFS_HEADER_MAX_BYTES) {
++          HeaderLen = LOGFS_HEADER_MAX_BYTES - 1U;
++        }
++        WriteStart = PayloadBuf - HeaderLen;
++        CopyMem (WriteStart, HeaderBuf, HeaderLen);
++        TotalOut = HeaderLen + PayloadLen;
++
++        UnicodeSPrint (KSlotName, sizeof (KSlotName), LOGFS_KLOG_NAME_FMT, KSlot);
++        Status = WriteTruncatedLogFsFile (Dir, KSlotName, WriteStart, TotalOut, &FreeSpace);
++        if (!EFI_ERROR (Status)) {
++          IdxLen = AsciiSPrint (IdxBuf, sizeof (IdxBuf), "%u\n", KSlot);
++          WriteTruncatedLogFsFile (Dir, LOGFS_INDEX_FILE, IdxBuf, IdxLen, &FreeSpace);
++          ConsoleBuf->Sig = 0;
++          WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)ConsoleBuf, 64);
++          ArchivedKLogSlot = KSlot;
++          ArchivedKLogBytes = (UINT32)TotalOut;
++        }
++      }
++
++      if (HasKPanic && LastPanicIdx >= 0) {
++        RAMOOPS_PERSISTENT_BUFFER *PBuf = PanicBuf[LastPanicIdx];
++        UINT32 Compressed;
++        ReconstructRamoopsBuffer (PBuf, LOGFS_RAMOOPS_RECORD_SIZE,
++                                  PayloadBuf, &PayloadLen);
++        Compressed = (PayloadLen > 0 && PayloadBuf[0] == 0x78) ? 1U : 0U;
++        HeaderLen = AsciiSPrint (
++            HeaderBuf, sizeof (HeaderBuf),
++            "=== Pakala KERNEL RAMOOPS PANIC (rec=%d, bytes=%u, compressed=%u) ===\n",
++            LastPanicIdx, (UINT32)PayloadLen, Compressed);
++        if (HeaderLen >= LOGFS_HEADER_MAX_BYTES) {
++          HeaderLen = LOGFS_HEADER_MAX_BYTES - 1U;
++        }
++        WriteStart = PayloadBuf - HeaderLen;
++        CopyMem (WriteStart, HeaderBuf, HeaderLen);
++        TotalOut = HeaderLen + PayloadLen;
++
++        Status = WriteTruncatedLogFsFile (Dir, LOGFS_KPANIC_FILE, WriteStart, TotalOut, &FreeSpace);
++        if (!EFI_ERROR (Status)) {
++          for (UINT32 i = 0; i < LOGFS_RAMOOPS_RECORD_COUNT; i++) {
++            if (PanicBuf[i]->Sig == LOGFS_RAMOOPS_SIG) {
++              PanicBuf[i]->Sig = 0;
++              WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)PanicBuf[i], 64);
++            }
++          }
++          ArchivedKPanicBytes = (UINT32)TotalOut;
++          ArchivedKPanicRec = LastPanicIdx;
++        }
++      }
++
++      Dir->Flush (Dir);
++      Dir->Close (Dir);
++      Dir = NULL;
++    }
++  }
++
++Cleanup:
++  if (Dir != NULL) {
++    Dir->Flush (Dir);
++    Dir->Close (Dir);
++  }
++  if (Root != NULL) {
++    Root->Flush (Root);
++    Root->Close (Root);
++  }
++  if (FsInfo != NULL) {
++    FreePool (FsInfo);
++  }
++  if (SnapBuf != NULL) {
++    FreePool (SnapBuf);
++  }
++  mLogFsFlushing = FALSE;
++
++  if (ArchivedPrevBytes > 0) {
++    DEBUG ((EFI_D_WARN,
++            "LogFs: archived previous UEFI log -> \\FASTBOOT\\PREVLOG.TXT (%u bytes)\n",
++            ArchivedPrevBytes));
++  }
++  if (ArchivedKLogBytes > 0) {
++    DEBUG ((EFI_D_WARN,
++            "LogFs: archived kernel console -> \\KERNEL\\KLOG%u.TXT (%u bytes)\n",
++            ArchivedKLogSlot, ArchivedKLogBytes));
++  }
++  if (ArchivedKPanicBytes > 0) {
++    DEBUG ((EFI_D_WARN,
++            "LogFs: archived kernel panic -> \\KERNEL\\KPANIC.TXT (rec=%d, %u bytes)\n",
++            ArchivedKPanicRec, ArchivedKPanicBytes));
++  }
++  if (EFI_ERROR (Status) && Status != EFI_NOT_FOUND) {
++    DEBUG ((EFI_D_ERROR, "LogFs: FlushPrevLogsToLogFs failed: %r\n", Status));
++  }
++
++  return Status;
++}
+--- a/Library/BootLib/PartitionTableUpdate.c
++++ b/Library/BootLib/PartitionTableUpdate.c
+@@ -271,6 +271,47 @@
+   return  PartitionSize;
+ }
+ 
++STATIC UINT8 *
++FindMatchingGptEntry (UINT8 *PtnEntriesBuf,
++                      UINT32 MaxPtnCount,
++                      UINT32 PtnEntrySz,
++                      CONST EFI_PARTITION_ENTRY *Target,
++                      UINT32 *HintIdx)
++{
++  UINT32 Step;
++  UINT32 DiskIdx;
++  EFI_PARTITION_ENTRY *DiskEnt;
++
++  if (PtnEntriesBuf == NULL || Target == NULL || HintIdx == NULL ||
++      MaxPtnCount == 0 || PtnEntrySz < PARTITION_ENTRY_SIZE) {
++    return NULL;
++  }
++
++  for (Step = 0; Step < MaxPtnCount; Step++) {
++    DiskIdx = (*HintIdx + Step) % MaxPtnCount;
++    DiskEnt = (EFI_PARTITION_ENTRY *)(PtnEntriesBuf + ((UINTN)DiskIdx * PtnEntrySz));
++
++    /* Skip unused/zeroed GPT slots (holes) */
++    if (IsZeroGuid (&DiskEnt->PartitionTypeGUID)) {
++      continue;
++    }
++
++    if (!CompareMem (&DiskEnt->UniquePartitionGUID,
++                     &Target->UniquePartitionGUID,
++                     sizeof (EFI_GUID)) &&
++        (DiskEnt->StartingLBA == Target->StartingLBA) &&
++        (DiskEnt->EndingLBA == Target->EndingLBA) &&
++        !CompareMem (DiskEnt->PartitionName,
++                     Target->PartitionName,
++                     sizeof (DiskEnt->PartitionName))) {
++      *HintIdx = (DiskIdx + 1) % MaxPtnCount;
++      return (UINT8 *)DiskEnt;
++    }
++  }
++
++  return NULL;
++}
++
+ VOID UpdatePartitionAttributes (UINT32 UpdateType)
+ {
+   UINT32 BlkSz;
+@@ -298,6 +339,7 @@
+   BOOLEAN SkipUpdation;
+   UINT64 Attr;
+   struct PartitionEntry *InMemPtnEnt;
++  UINT32 DiskHintIdx = 0;
+ 
+   /* The PtnEntries is the same as PtnEntriesBak by default
+    *  It needs to update attributes or GUID when PtnEntries is changed
+@@ -308,6 +350,7 @@
+ 
+   GetRootDeviceType (BootDeviceType, BOOT_DEV_NAME_SIZE_MAX);
+   for (Lun = 0; Lun < MaxLuns; Lun++) {
++    MaxHandles = MAX_HANDLEINF_LST_SIZE;
+ 
+     if (!AsciiStrnCmp (BootDeviceType, "EMMC", AsciiStrLen ("EMMC")) ||
+         !AsciiStrnCmp (BootDeviceType, "NVME", AsciiStrLen ("NVME"))) {
+@@ -373,10 +416,20 @@
+         /* otherwise we are at the primary gpt */
+         Ptn_Entries = GptHdr + BlkSz;
+ 
+-      PtnEntriesPtr = Ptn_Entries;
++      MaxPtnCount = GET_LWORD_FROM_BYTE (&GptHdr[PARTITION_COUNT_OFFSET]);
++      PtnEntrySz = GET_LWORD_FROM_BYTE (&GptHdr[PENTRY_SIZE_OFFSET]);
++
++      if ((PtnEntrySz < PARTITION_ENTRY_SIZE) ||
++          (((UINT64)MaxPtnCount * PtnEntrySz) > MAX_PARTITION_ENTRIES_SZ)) {
++        DEBUG ((EFI_D_ERROR,
++                "Invalid GPT header fields MaxPtnCount = %x, PtnEntrySz = %x\n",
++                MaxPtnCount, PtnEntrySz));
++        goto Exit;
++      }
++
++      DiskHintIdx = 0;
+ 
+       for (i = 0; i < PartitionCount; i++) {
+-        InMemPtnEnt = (struct PartitionEntry *)PtnEntriesPtr;
+         /*If GUID is not present, then it is BlkIo Handle of the Lun. Skip*/
+         if (!(PtnEntries[i].PartEntry.PartitionTypeGUID.Data1)) {
+           DEBUG ((EFI_D_VERBOSE, " Skipping Lun:%d, i=%d\n", Lun, i));
+@@ -394,6 +447,20 @@
+           if (PtnEntries[i].lun != Lun)
+             continue;
+         }
++
++        PtnEntriesPtr = FindMatchingGptEntry (Ptn_Entries,
++                                              MaxPtnCount,
++                                              PtnEntrySz,
++                                              &PtnEntries[i].PartEntry,
++                                              &DiskHintIdx);
++        if (PtnEntriesPtr == NULL) {
++          DEBUG ((EFI_D_ERROR,
++                  "GPT entry not found on Lun:%d for partition %s, skipping\n",
++                  Lun, PtnEntries[i].PartEntry.PartitionName));
++          continue;
++        }
++
++        InMemPtnEnt = (struct PartitionEntry *)PtnEntriesPtr;
+         Attr = GET_LLWORD_FROM_BYTE (&PtnEntriesPtr[ATTRIBUTE_FLAG_OFFSET]);
+         if (UpdateType & PARTITION_GUID_MASK) {
+           if (CompareMem (&InMemPtnEnt->PartEntry.PartitionTypeGUID,
+@@ -413,11 +480,7 @@
+         }
+ 
+         if (UpdateType & PARTITION_ATTRIBUTES_MASK) {
+-          /*  If GUID is not present, then it is back up GPT, update it
+-           *  If GUID is present,  and the GUID is matched, update it
+-           */
+-          if (!(InMemPtnEnt->PartEntry.PartitionTypeGUID.Data1) ||
+-              !CompareMem (&InMemPtnEnt->PartEntry.PartitionTypeGUID,
++          if (!CompareMem (&InMemPtnEnt->PartEntry.PartitionTypeGUID,
+               &PtnEntries[i].PartEntry.PartitionTypeGUID,
+               sizeof (EFI_GUID))) {
+             if (Attr != PtnEntries[i].PartEntry.Attributes) {
+@@ -430,31 +493,17 @@
+               SkipUpdation = FALSE;
+             }
+           } else {
+-            if (InMemPtnEnt->PartEntry.PartitionTypeGUID.Data1) {
+-              DEBUG ((EFI_D_ERROR,
+-                    "Error in GPT header, GUID is not match!\n"));
+-              continue;
+-            }
++            DEBUG ((EFI_D_ERROR,
++                    "Error in GPT header, GUID is not match for %s!\n",
++                    PtnEntries[i].PartEntry.PartitionName));
++            continue;
+           }
+         }
+-
+-        /* point to the next partition entry */
+-        PtnEntriesPtr += PARTITION_ENTRY_SIZE;
+       }
+ 
+       if (SkipUpdation)
+         continue;
+ 
+-      MaxPtnCount = GET_LWORD_FROM_BYTE (&GptHdr[PARTITION_COUNT_OFFSET]);
+-      PtnEntrySz = GET_LWORD_FROM_BYTE (&GptHdr[PENTRY_SIZE_OFFSET]);
+-
+-      if (((UINT64) (MaxPtnCount)*PtnEntrySz) > MAX_PARTITION_ENTRIES_SZ) {
+-        DEBUG ((EFI_D_ERROR,
+-                "Invalid GPT header fields MaxPtnCount = %x, PtnEntrySz = %x\n",
+-                MaxPtnCount, PtnEntrySz));
+-        goto Exit;
+-      }
+-
+       Status = gBS->CalculateCrc32 (Ptn_Entries, ((MaxPtnCount) * (PtnEntrySz)),
+                                     &CrcVal);
+       if (Status != EFI_SUCCESS) {
+@@ -871,28 +920,70 @@
+   return SUCCESS;
+ }
+ 
++STATIC VOID
++SetGptErrMsg (CHAR8 *ErrMsg, UINTN ErrMsgSize, CONST CHAR8 *Msg)
++{
++  UINTN CopyLen;
++
++  if ((ErrMsg == NULL) || (ErrMsgSize == 0) || (Msg == NULL)) {
++    return;
++  }
++
++  CopyLen = AsciiStrLen (Msg);
++  if (CopyLen >= ErrMsgSize) {
++    CopyLen = ErrMsgSize - 1;
++  }
++  gBS->CopyMem (ErrMsg, (VOID *)Msg, CopyLen);
++  ErrMsg[CopyLen] = '\0';
++}
++
+ STATIC UINT32
+-PartitionGetType (UINT32 Sz, UINT8 *Gpt, UINT32 *Ptype)
++VerifyGptEntryArrayCrc (CONST UINT8 *Entries,
++                        CONST struct GptHeaderData *Hdr)
+ {
+-  UINT32 Ret;
++  UINT32 CrcVal = 0;
++  EFI_STATUS Status;
+ 
+-  Ret = PartitionVerifyMbrSignature (Sz, Gpt);
+-  if (!Ret) {
+-    /* MBR signature match, this coulb be MBR, MBR + EBR or GPT */
+-    Ret = MbrGetPartitionType (Sz, Gpt, Ptype);
+-    if (!Ret) {
+-      if (*Ptype == GPT_PROTECTIVE)
+-        *Ptype = PARTITION_TYPE_GPT;
+-      else
+-        *Ptype = PARTITION_TYPE_MBR;
+-    }
+-  } else {
+-    /* This could be GPT back up */
+-    *Ptype = PARTITION_TYPE_GPT_BACKUP;
+-    Ret = SUCCESS;
++  if ((Entries == NULL) || (Hdr == NULL) || (Hdr->MaxPtCnt == 0) ||
++      (Hdr->PartEntrySz != GPT_PART_ENTRY_SIZE)) {
++    return FAILURE;
++  }
++
++  Status = gBS->CalculateCrc32 ((VOID *)Entries,
++                                Hdr->MaxPtCnt * Hdr->PartEntrySz, &CrcVal);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR, "Error calculating CRC32 on GPT entries: %r\n",
++            Status));
++    return FAILURE;
+   }
+ 
+-  return Ret;
++  if (CrcVal != Hdr->PartEntryCrc) {
++    DEBUG ((EFI_D_ERROR,
++            "GPT partition entry CRC mismatch calc=0x%x hdr=0x%x\n",
++            CrcVal, Hdr->PartEntryCrc));
++    return FAILURE;
++  }
++
++  return SUCCESS;
++}
++
++STATIC VOID
++InitProtectiveMbr (OUT UINT8 *MbrBuf, IN UINT32 BlkSz)
++{
++  STATIC CONST UINT8 ProtectiveMbrEntry[16] = {
++      0x00, 0x00, 0x01, 0x00, GPT_PROTECTIVE, 0xFF, 0xFF, 0xFF,
++      0x01, 0x00, 0x00, 0x00, 0xFF,           0xFF, 0xFF, 0xFF,
++  };
++
++  if ((MbrBuf == NULL) || (BlkSz < 512)) {
++    return;
++  }
++
++  gBS->SetMem (MbrBuf, BlkSz, 0);
++  gBS->CopyMem (MbrBuf + MBR_PARTITION_RECORD, (VOID *)ProtectiveMbrEntry,
++                sizeof (ProtectiveMbrEntry));
++  MbrBuf[MBR_SIGNATURE] = MBR_SIGNATURE_BYTE_0;
++  MbrBuf[MBR_SIGNATURE + 1] = MBR_SIGNATURE_BYTE_1;
+ }
+ 
+ STATIC UINT32
+@@ -903,15 +994,28 @@
+ {
+   UINT32 CrcOrig;
+   UINT32 CrcVal;
+-  UINT32 CurrentLba;
++  UINT32 Revision;
++  UINT32 Reserved;
++  UINT64 NumSectors;
+   EFI_STATUS Status;
+ 
++  if ((GptHeader == NULL) || (GptBuffer == NULL) || (BlkSz < 512) ||
++      (DeviceDensity < BlkSz)) {
++    return FAILURE;
++  }
++
+   if (((UINT32 *)GptBuffer)[0] != GPT_SIGNATURE_2 ||
+       ((UINT32 *)GptBuffer)[1] != GPT_SIGNATURE_1) {
+     DEBUG ((EFI_D_ERROR, "Gpt signature is not correct\n"));
+     return FAILURE;
+   }
+ 
++  Revision = GET_LWORD_FROM_BYTE (&GptBuffer[GPT_REVISION_OFFSET]);
++  if (Revision != GPT_REVISION_1_0) {
++    DEBUG ((EFI_D_ERROR, "Unsupported GPT revision: 0x%x\n", Revision));
++    return FAILURE;
++  }
++
+   GptHeader->HeaderSz = GET_LWORD_FROM_BYTE (&GptBuffer[HEADER_SIZE_OFFSET]);
+   /* Validate the header size */
+   if (GptHeader->HeaderSz < GPT_HEADER_SIZE) {
+@@ -925,6 +1029,13 @@
+     return FAILURE;
+   }
+ 
++  Reserved = GET_LWORD_FROM_BYTE (&GptBuffer[GPT_RESERVED_OFFSET]);
++  if (Reserved != 0) {
++    DEBUG ((EFI_D_ERROR, "GPT Header reserved field is non-zero: 0x%x\n",
++            Reserved));
++    return FAILURE;
++  }
++
+   CrcOrig = GET_LWORD_FROM_BYTE (&GptBuffer[HEADER_CRC_OFFSET]);
+   /* CRC value is computed by setting this field to 0, and computing the 32-bit
+    * CRC for HeaderSize bytes */
+@@ -932,6 +1043,7 @@
+   PUT_LONG (&GptBuffer[HEADER_CRC_OFFSET], CrcVal);
+ 
+   Status = gBS->CalculateCrc32 (GptBuffer, GptHeader->HeaderSz, &CrcVal);
++  PUT_LONG (&GptBuffer[HEADER_CRC_OFFSET], CrcOrig);
+   if (Status != EFI_SUCCESS) {
+     DEBUG ((EFI_D_ERROR, "Error Calculating CRC32 on the Gpt header: %x\n",
+             Status));
+@@ -942,58 +1054,88 @@
+     DEBUG ((EFI_D_ERROR, "Header CRC mismatch CrcVal = %u and CrcOrig = %u\n",
+             CrcVal, CrcOrig));
+     return FAILURE;
+-  } else
+-    PUT_LONG (&GptBuffer[HEADER_CRC_OFFSET], CrcVal);
++  }
+ 
+-  CurrentLba = GET_LLWORD_FROM_BYTE (&GptBuffer[PRIMARY_HEADER_OFFSET]);
++  GptHeader->MyLba = GET_LLWORD_FROM_BYTE (&GptBuffer[PRIMARY_HEADER_OFFSET]);
++  GptHeader->AlternateLba =
++      GET_LLWORD_FROM_BYTE (&GptBuffer[BACKUP_HEADER_OFFSET]);
+   GptHeader->FirstUsableLba =
+       GET_LLWORD_FROM_BYTE (&GptBuffer[FIRST_USABLE_LBA_OFFSET]);
++  GptHeader->LastUsableLba =
++      GET_LLWORD_FROM_BYTE (&GptBuffer[LAST_USABLE_LBA_OFFSET]);
++  GptHeader->PartitionEntryLba =
++      GET_LLWORD_FROM_BYTE (&GptBuffer[PARTITION_ENTRIES_OFFSET]);
+   GptHeader->MaxPtCnt =
+       GET_LWORD_FROM_BYTE (&GptBuffer[PARTITION_COUNT_OFFSET]);
+   GptHeader->PartEntrySz = GET_LWORD_FROM_BYTE (&GptBuffer[PENTRY_SIZE_OFFSET]);
+-  GptHeader->LastUsableLba =
+-      GET_LLWORD_FROM_BYTE (&GptBuffer[LAST_USABLE_LBA_OFFSET]);
+-  if (!ParseSecondaryGpt) {
+-    if (CurrentLba != GPT_LBA) {
+-      DEBUG ((EFI_D_ERROR, "GPT first usable LBA mismatch\n"));
+-      return FAILURE;
+-    }
+-  }
++  GptHeader->PartEntryCrc =
++      GET_LWORD_FROM_BYTE (&GptBuffer[PARTITION_CRC_OFFSET]);
+ 
+-  /* Check for first lba should be within valid range */
+-  if (GptHeader->FirstUsableLba > (DeviceDensity / BlkSz)) {
+-    DEBUG ((EFI_D_ERROR, "FirstUsableLba: %u out of Device capacity\n",
+-            GptHeader->FirstUsableLba));
++  if (GptHeader->PartEntrySz != GPT_PART_ENTRY_SIZE) {
++    DEBUG ((EFI_D_ERROR, "Invalid partition entry size: %u\n",
++            GptHeader->PartEntrySz));
+     return FAILURE;
+   }
+ 
+-  /* Check for Last lba should be within valid range */
+-  if (GptHeader->LastUsableLba > (DeviceDensity / BlkSz)) {
+-    DEBUG ((EFI_D_ERROR, "LastUsableLba: %u out of device capacity\n",
+-            GptHeader->LastUsableLba));
++  if ((GptHeader->MaxPtCnt == 0) ||
++      (GptHeader->MaxPtCnt >
++       (MIN_PARTITION_ARRAY_SIZE / GptHeader->PartEntrySz))) {
++    DEBUG ((EFI_D_ERROR, "Invalid Max Partition Count: %u\n",
++            GptHeader->MaxPtCnt));
+     return FAILURE;
+   }
+ 
+-  if (GptHeader->PartEntrySz != GPT_PART_ENTRY_SIZE) {
+-    DEBUG ((EFI_D_ERROR, "Invalid partition entry size: %u\n",
+-            GptHeader->PartEntrySz));
++  NumSectors = DeviceDensity / BlkSz;
++  if ((GptHeader->FirstUsableLba < (GPT_LBA + GPT_HDR_BLOCKS + 1)) ||
++      (GptHeader->FirstUsableLba >= NumSectors)) {
++    DEBUG ((EFI_D_ERROR, "FirstUsableLba: %lu out of Device capacity\n",
++            GptHeader->FirstUsableLba));
+     return FAILURE;
+   }
+ 
+-  if (GptHeader->MaxPtCnt >
+-      (MIN_PARTITION_ARRAY_SIZE / (GptHeader->PartEntrySz))) {
+-    DEBUG ((EFI_D_ERROR, "Invalid Max Partition Count: %u\n",
+-            GptHeader->MaxPtCnt));
++  if ((GptHeader->LastUsableLba != 0) &&
++      ((GptHeader->LastUsableLba < GptHeader->FirstUsableLba) ||
++       (GptHeader->LastUsableLba >= NumSectors))) {
++    DEBUG ((EFI_D_ERROR, "LastUsableLba: %lu out of device capacity\n",
++            GptHeader->LastUsableLba));
+     return FAILURE;
+   }
+ 
+-  /* Todo: Check CRC during reading partition table*/
+-  if (!FlashingGpt) {
++  if (!ParseSecondaryGpt) {
++    if ((GptHeader->MyLba != GPT_LBA) ||
++        (GptHeader->AlternateLba == GPT_LBA) ||
++        (GptHeader->PartitionEntryLba != (GPT_LBA + GPT_HDR_BLOCKS))) {
++      DEBUG ((EFI_D_ERROR,
++              "GPT primary header LBA mismatch (my=%lu alt=%lu pe=%lu)\n",
++              GptHeader->MyLba, GptHeader->AlternateLba,
++              GptHeader->PartitionEntryLba));
++      return FAILURE;
++    }
++  } else {
++    if ((GptHeader->MyLba <= (GPT_LBA + GPT_HDR_BLOCKS)) ||
++        (GptHeader->AlternateLba != GPT_LBA) ||
++        (GptHeader->PartitionEntryLba <= GPT_LBA) ||
++        (GptHeader->PartitionEntryLba >= GptHeader->MyLba) ||
++        ((GptHeader->LastUsableLba != 0) &&
++         (GptHeader->PartitionEntryLba <= GptHeader->LastUsableLba))) {
++      DEBUG ((EFI_D_ERROR,
++              "GPT backup header LBA mismatch (my=%lu alt=%lu pe=%lu last=%lu)\n",
++              GptHeader->MyLba, GptHeader->AlternateLba,
++              GptHeader->PartitionEntryLba, GptHeader->LastUsableLba));
++      return FAILURE;
++    }
+   }
+ 
+   return SUCCESS;
+ }
+ 
++STATIC BOOLEAN
++IsGptEntryUnused (CONST UINT8 *Entry)
++{
++  return (GET_LLWORD_FROM_BYTE (Entry) == 0) &&
++         (GET_LLWORD_FROM_BYTE (Entry + 8) == 0);
++}
++
+ STATIC UINT32
+ PatchGpt (UINT8 *Gpt,
+           UINT64 DeviceDensity,
+@@ -1003,59 +1145,163 @@
+ {
+   UINT8 *PrimaryGptHeader;
+   UINT8 *SecondaryGptHeader;
+-  //define as 64 bit unsigned int
+-  UINT64 *LastPartitionEntry;
++  UINT8 *PrimaryEntries;
++  UINT8 *SecondaryEntries;
+   UINT64 NumSectors;
+-  UINT32 Offset;
+-  UINT32 TotalPart = 0;
+-  UINT32 LastPartOffset;
+-  UINT8 *PartitionEntryArrStart;
++  UINT32 EntryBlks;
++  UINT64 BackupHeaderLba;
++  UINT64 BackupEntryLba;
++  UINT64 LastUsableLba;
++  UINT64 PrimaryEntryLba;
++  UINT64 OrigLastUsableLba;
++  UINT32 i;
++  UINT32 j;
++  BOOLEAN HasValidPart = FALSE;
++  BOOLEAN ShouldExtendLast = FALSE;
++  UINT32 LastIdx = 0;
++  UINT64 LastStartLba = 0;
++  UINT64 LastEndLba = 0;
+   UINT32 CrcVal;
+   EFI_STATUS Status;
+-  UINT32 PtnEntryBlks = (MAX_PARTITION_ENTRIES_SZ / BlkSz) + GPT_HDR_BLOCKS;
++
++  if ((Gpt == NULL) || (GptHeader == NULL) || (BlkSz == 0) ||
++      (PartEntryArrSz == 0) ||
++      (GptHeader->PartEntrySz != PARTITION_ENTRY_SIZE) ||
++      (GptHeader->HeaderSz < GPT_HEADER_SIZE) ||
++      (GptHeader->HeaderSz > BlkSz) ||
++      (((UINT64)GptHeader->MaxPtCnt * GptHeader->PartEntrySz) >
++       PartEntryArrSz)) {
++    DEBUG ((EFI_D_ERROR, "PatchGpt: invalid GPT geometry\n"));
++    return FAILURE;
++  }
++
+   NumSectors = DeviceDensity / BlkSz;
++  EntryBlks = (PartEntryArrSz + BlkSz - 1) / BlkSz;
++  if (NumSectors <= (UINT64)EntryBlks + GPT_HDR_BLOCKS + 1) {
++    DEBUG ((EFI_D_ERROR, "PatchGpt: LUN too small (%lu sectors)\n", NumSectors));
++    return FAILURE;
++  }
++
++  BackupHeaderLba = NumSectors - 1;
++  BackupEntryLba = NumSectors - GPT_HDR_BLOCKS - EntryBlks;
++  LastUsableLba = BackupEntryLba - 1;
+ 
+-  /* Update the primary and backup GPT header offset with the sector location */
+   PrimaryGptHeader = (Gpt + BlkSz);
+-  /* Patch primary GPT */
+-  PUT_LONG_LONG (PrimaryGptHeader + BACKUP_HEADER_OFFSET,
+-                 (UINT64) (NumSectors - 1));
+-  PUT_LONG_LONG (PrimaryGptHeader + LAST_USABLE_LBA_OFFSET,
+-                 (UINT64) (NumSectors - (PtnEntryBlks + 1)));
+-
+-  /* Patch Backup GPT */
+-  Offset = (2 * PartEntryArrSz);
+-  SecondaryGptHeader = Offset + BlkSz + PrimaryGptHeader;
+-  PUT_LONG_LONG (SecondaryGptHeader + PRIMARY_HEADER_OFFSET, (UINT64)1);
+-  PUT_LONG_LONG (SecondaryGptHeader + LAST_USABLE_LBA_OFFSET,
+-                 (UINT64) (NumSectors - (PtnEntryBlks + 1)));
+-  PUT_LONG_LONG (SecondaryGptHeader + PARTITION_ENTRIES_OFFSET,
+-                 (UINT64) (NumSectors - (PtnEntryBlks)));
+-
+-  /* Patch the last partition */
+-  LastPartitionEntry = (UINT64 *)
+-    (PrimaryGptHeader + BlkSz + TotalPart * PARTITION_ENTRY_SIZE);
+-
+-  //need check 128 bit for GUID
+-  while ((TotalPart < GptHeader->MaxPtCnt) &&
+-    ((*LastPartitionEntry != 0) ||
+-    (*(LastPartitionEntry + 1) != 0))) {
+-    TotalPart++;
+-    LastPartitionEntry = (UINT64 *)
+-      (PrimaryGptHeader + BlkSz + TotalPart * PARTITION_ENTRY_SIZE);
+-  }
+-
+-  LastPartOffset =
+-      (TotalPart - 1) * PARTITION_ENTRY_SIZE + PARTITION_ENTRY_LAST_LBA;
+-
+-  PUT_LONG_LONG (PrimaryGptHeader + BlkSz + LastPartOffset,
+-                 (UINT64) (NumSectors - (PtnEntryBlks + 1)));
+-  PUT_LONG_LONG (PrimaryGptHeader + BlkSz + LastPartOffset + PartEntryArrSz,
+-                 (UINT64) (NumSectors - (PtnEntryBlks + 1)));
++  PrimaryEntries = PrimaryGptHeader + BlkSz;
++  SecondaryEntries = PrimaryEntries + PartEntryArrSz;
++  SecondaryGptHeader = PrimaryEntries + (2 * PartEntryArrSz);
++
++  PrimaryEntryLba =
++      GET_LLWORD_FROM_BYTE (PrimaryGptHeader + PARTITION_ENTRIES_OFFSET);
++  if ((PrimaryEntryLba < (GPT_LBA + GPT_HDR_BLOCKS)) ||
++      (PrimaryEntryLba + EntryBlks > GptHeader->FirstUsableLba) ||
++      (LastUsableLba < GptHeader->FirstUsableLba)) {
++    DEBUG ((EFI_D_ERROR,
++            "PatchGpt: invalid usable/entry geometry (pe=%lu first=%lu last=%lu)\n",
++            PrimaryEntryLba, GptHeader->FirstUsableLba, LastUsableLba));
++    return FAILURE;
++  }
++
++  OrigLastUsableLba =
++      GET_LLWORD_FROM_BYTE (PrimaryGptHeader + LAST_USABLE_LBA_OFFSET);
++
++  /* Scan all entries so internal zeroed holes never truncate the search, and
++   * identify the trailing partition by highest StartingLBA. */
++  for (i = 0; i < GptHeader->MaxPtCnt; i++) {
++    CONST UINT8 *Entry = PrimaryEntries + (i * GptHeader->PartEntrySz);
++    UINT64 StartLba;
++    UINT64 EndLba;
++
++    if (IsGptEntryUnused (Entry)) {
++      continue;
++    }
++
++    StartLba = GET_LLWORD_FROM_BYTE (Entry + PARTITION_ENTRY_FIRST_LBA);
++    EndLba = GET_LLWORD_FROM_BYTE (Entry + PARTITION_ENTRY_LAST_LBA);
++    if (!HasValidPart || (StartLba > LastStartLba) ||
++        ((StartLba == LastStartLba) && (EndLba >= LastEndLba))) {
++      HasValidPart = TRUE;
++      LastIdx = i;
++      LastStartLba = StartLba;
++      LastEndLba = EndLba;
++    }
++  }
++
++  if (HasValidPart) {
++    ShouldExtendLast = (LastEndLba < LastStartLba) ||
++                       (OrigLastUsableLba == 0) ||
++                       (LastEndLba >= OrigLastUsableLba);
++    if (ShouldExtendLast) {
++      if (LastStartLba > LastUsableLba) {
++        DEBUG ((EFI_D_ERROR,
++                "PatchGpt: trailing entry %u start (%lu) exceeds last usable (%lu)\n",
++                LastIdx, LastStartLba, LastUsableLba));
++        return FAILURE;
++      }
++      PUT_LONG_LONG (PrimaryEntries + (LastIdx * GptHeader->PartEntrySz) +
++                         PARTITION_ENTRY_LAST_LBA,
++                     LastUsableLba);
++    }
++  }
++
++  /* Validate LBA bounds and pairwise non-overlap before touching storage. */
++  for (i = 0; i < GptHeader->MaxPtCnt; i++) {
++    CONST UINT8 *EntryI = PrimaryEntries + (i * GptHeader->PartEntrySz);
++    UINT64 StartI;
++    UINT64 EndI;
++
++    if (IsGptEntryUnused (EntryI)) {
++      continue;
++    }
++
++    StartI = GET_LLWORD_FROM_BYTE (EntryI + PARTITION_ENTRY_FIRST_LBA);
++    EndI = GET_LLWORD_FROM_BYTE (EntryI + PARTITION_ENTRY_LAST_LBA);
++    if ((EndI < StartI) ||
++        (StartI < GptHeader->FirstUsableLba) ||
++        (EndI > LastUsableLba)) {
++      DEBUG ((EFI_D_ERROR,
++              "PatchGpt: entry %u out of range [%lu..%lu] vs usable [%lu..%lu]\n",
++              i, StartI, EndI, GptHeader->FirstUsableLba, LastUsableLba));
++      return FAILURE;
++    }
++
++    for (j = i + 1; j < GptHeader->MaxPtCnt; j++) {
++      CONST UINT8 *EntryJ = PrimaryEntries + (j * GptHeader->PartEntrySz);
++      UINT64 StartJ;
++      UINT64 EndJ;
++
++      if (IsGptEntryUnused (EntryJ)) {
++        continue;
++      }
++
++      StartJ = GET_LLWORD_FROM_BYTE (EntryJ + PARTITION_ENTRY_FIRST_LBA);
++      EndJ = GET_LLWORD_FROM_BYTE (EntryJ + PARTITION_ENTRY_LAST_LBA);
++      if ((EndJ >= StartI) && (StartJ <= EndI)) {
++        DEBUG ((EFI_D_ERROR,
++                "PatchGpt: entry %u [%lu..%lu] overlaps entry %u [%lu..%lu]\n",
++                i, StartI, EndI, j, StartJ, EndJ));
++        return FAILURE;
++      }
++    }
++  }
++
++  gBS->CopyMem (SecondaryEntries, PrimaryEntries, PartEntryArrSz);
++
++  /* Update primary GPT header locations for target LUN geometry. */
++  PUT_LONG_LONG (PrimaryGptHeader + PRIMARY_HEADER_OFFSET, (UINT64)GPT_LBA);
++  PUT_LONG_LONG (PrimaryGptHeader + BACKUP_HEADER_OFFSET, BackupHeaderLba);
++  PUT_LONG_LONG (PrimaryGptHeader + LAST_USABLE_LBA_OFFSET, LastUsableLba);
++  PUT_LONG_LONG (PrimaryGptHeader + PARTITION_ENTRIES_OFFSET,
++                 (UINT64)(GPT_LBA + GPT_HDR_BLOCKS));
++
++  /* Update backup GPT header locations (MyLBA != 1). */
++  PUT_LONG_LONG (SecondaryGptHeader + PRIMARY_HEADER_OFFSET, BackupHeaderLba);
++  PUT_LONG_LONG (SecondaryGptHeader + BACKUP_HEADER_OFFSET, (UINT64)GPT_LBA);
++  PUT_LONG_LONG (SecondaryGptHeader + LAST_USABLE_LBA_OFFSET, LastUsableLba);
++  PUT_LONG_LONG (SecondaryGptHeader + PARTITION_ENTRIES_OFFSET, BackupEntryLba);
+ 
+   /* Update CRC of the partition entry array for both headers */
+-  PartitionEntryArrStart = PrimaryGptHeader + BlkSz;
+-  Status = gBS->CalculateCrc32 (PartitionEntryArrStart,
++  Status = gBS->CalculateCrc32 (PrimaryEntries,
+                                 (GptHeader->MaxPtCnt * GptHeader->PartEntrySz),
+                                 &CrcVal);
+   if (EFI_ERROR (Status)) {
+@@ -1065,7 +1311,7 @@
+   }
+   PUT_LONG (PrimaryGptHeader + PARTITION_CRC_OFFSET, CrcVal);
+ 
+-  Status = gBS->CalculateCrc32 (PartitionEntryArrStart + PartEntryArrSz,
++  Status = gBS->CalculateCrc32 (SecondaryEntries,
+                                 (GptHeader->MaxPtCnt * GptHeader->PartEntrySz),
+                                 &CrcVal);
+   if (EFI_ERROR (Status)) {
+@@ -1077,204 +1323,491 @@
+ 
+   /* Clear Header CRC field values & recalculate */
+   PUT_LONG (PrimaryGptHeader + HEADER_CRC_OFFSET, 0);
+-  Status = gBS->CalculateCrc32 (PrimaryGptHeader, GPT_HEADER_SIZE, &CrcVal);
++  Status = gBS->CalculateCrc32 (PrimaryGptHeader, GptHeader->HeaderSz, &CrcVal);
+   if (EFI_ERROR (Status)) {
+     DEBUG ((EFI_D_ERROR, "Error calculating CRC for primary gpt header\n"));
+     return FAILURE;
+   }
+   PUT_LONG (PrimaryGptHeader + HEADER_CRC_OFFSET, CrcVal);
++
+   PUT_LONG (SecondaryGptHeader + HEADER_CRC_OFFSET, 0);
+-  Status = gBS->CalculateCrc32 (SecondaryGptHeader, GPT_HEADER_SIZE, &CrcVal);
++  Status = gBS->CalculateCrc32 (SecondaryGptHeader, GptHeader->HeaderSz, &CrcVal);
+   if (EFI_ERROR (Status)) {
+     DEBUG ((EFI_D_ERROR, "Error calculating CRC for secondary gpt header\n"));
+     return FAILURE;
+   }
+   PUT_LONG (SecondaryGptHeader + HEADER_CRC_OFFSET, CrcVal);
+ 
++  DEBUG ((EFI_D_INFO,
++          "PatchGpt: backup=0x%lx entries=0x%lx last=0x%lx trail=%u extend=%u\n",
++          BackupHeaderLba, BackupEntryLba, LastUsableLba,
++          HasValidPart ? LastIdx : 0, ShouldExtendLast ? 1 : 0));
++
+   return SUCCESS;
+ }
+ 
+-STATIC UINT32
+-WriteGpt (INT32 Lun, UINT32 Sz, UINT8 *Gpt)
++STATIC EFI_STATUS
++WriteGpt (INT32 Lun,
++          UINT32 Sz,
++          UINT8 *Gpt,
++          BOOLEAN EraseLun,
++          BOOLEAN AllowSingleSidedGpt,
++          GPT_IMAGE_KIND *DetectedKind OPTIONAL,
++          GPT_UPDATE_INFO_CB InfoCb OPTIONAL,
++          CHAR8 *ErrMsg OPTIONAL,
++          UINTN ErrMsgSize)
+ {
+-  UINT32 Ret = 1;
+-  struct GptHeaderData GptHeader;
+-  UINT8 *PartEntryArrSt;
+-  UINT32 Offset;
+-  UINT32 PartEntryArrSz;
++  UINT32 Ret;
++  struct GptHeaderData PrimaryHeaderData;
++  struct GptHeaderData SecondaryHeaderData;
++  UINT32 RawEntryBytes;
++  UINT32 RawEntryBlks;
++  UINT32 PartEntryArrSz = 0;
++  UINT32 BothTotalSz = 0;
++  UINT32 MainPaddedSz;
++  UINT32 MainCompactSz;
++  UINT32 BackupPaddedSz;
++  UINT32 BackupCompactSz;
++  UINT32 MbrOsType = 0;
+   UINT64 DeviceDensity;
+   UINT32 BlkSz;
+-  UINT8 *PrimaryGptHdr = NULL;
+-  UINT8 *SecondaryGptHdr = NULL;
+-  EFI_STATUS Status;
++  UINT8 *WorkBuf = NULL;
++  UINT8 *PrimaryGptHdr;
++  UINT8 *PrimaryEntries;
++  UINT8 *SecondaryEntries;
++  UINT8 *SecondaryGptHdr;
++  EFI_STATUS Status = EFI_VOLUME_CORRUPTED;
+   UINTN BackUpGptLba;
+-  UINTN PartitionEntryLba;
++  UINTN BackupEntryLba;
++  UINTN PrimaryEntryLba;
+   EFI_BLOCK_IO_PROTOCOL *BlockIo = NULL;
+   HandleInfo BlockIoHandle[MAX_HANDLEINF_LST_SIZE];
+   UINT32 MaxHandles = MAX_HANDLEINF_LST_SIZE;
++  GPT_IMAGE_KIND Kind = GPT_IMAGE_KIND_INVALID;
++
++  if (DetectedKind != NULL) {
++    *DetectedKind = GPT_IMAGE_KIND_INVALID;
++  }
++
++  if ((Gpt == NULL) || (Sz == 0)) {
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Empty GPT image buffer");
++    return EFI_INVALID_PARAMETER;
++  }
+ 
+   Ret = GetStorageHandle (Lun, BlockIoHandle, &MaxHandles);
+   if (Ret || (MaxHandles != 1)) {
+     DEBUG ((EFI_D_ERROR, "Failed to get the BlockIo for the device\n"));
+-    return Ret;
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid LUN or BlockIo unavailable");
++    return EFI_NOT_FOUND;
+   }
+ 
+   BlockIo = BlockIoHandle[0].BlkIo;
+   DeviceDensity = GetPartitionSize (BlockIo);
+   if (!DeviceDensity) {
+-    return FAILURE;
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid target LUN capacity");
++    return EFI_DEVICE_ERROR;
+   }
+   BlkSz = BlockIo->Media->BlockSize;
+-
+-  /* Verity that passed block has valid GPT primary header
+-     * Sz is from mNumDataBytes and it will check at CmdDownload
+-     * if it is mNumDataBytes > MaxDownLoadSize it will fail early and
+-     * will not cause any oob
+-     */
+-  if (Sz <= BlkSz * 2) {
+-    DEBUG ((EFI_D_ERROR, "Gpt Image size is invalid!\n"));
+-    return FAILURE;
+-  }
+-  PrimaryGptHdr = (Gpt + BlkSz);
+-  Ret = ParseGptHeader (&GptHeader, PrimaryGptHdr, DeviceDensity, BlkSz);
+-  if (Ret) {
+-    DEBUG ((EFI_D_ERROR, "GPT: Error processing primary GPT header\n"));
+-    return Ret;
++  if ((BlkSz < 512) || ((BlkSz & (BlkSz - 1)) != 0)) {
++    DEBUG ((EFI_D_ERROR, "WriteGpt: invalid block size %u\n", BlkSz));
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid target LUN block size");
++    return EFI_DEVICE_ERROR;
+   }
+ 
+-  /* Check if a valid back up GPT is present */
+-  PartEntryArrSz = GptHeader.PartEntrySz * GptHeader.MaxPtCnt;
+-  if (PartEntryArrSz < MIN_PARTITION_ARRAY_SIZE)
+-    PartEntryArrSz = MIN_PARTITION_ARRAY_SIZE;
++  if ((Sz > (BlkSz * 2)) && (PartitionVerifyMbrSignature (Sz, Gpt) == SUCCESS)) {
++    Ret = MbrGetPartitionType (Sz, Gpt, &MbrOsType);
++    if (Ret != SUCCESS) {
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid MBR partition record");
++      return EFI_VOLUME_CORRUPTED;
++    }
++    if (MbrOsType != GPT_PROTECTIVE) {
++      DEBUG ((EFI_D_ERROR, "Unsupported MBR partition type: 0x%x\n",
++              MbrOsType));
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Unsupported MBR (non-GPT) image");
++      return EFI_UNSUPPORTED;
++    }
+ 
+-  /* Back up partition is stored in the reverse order with back GPT, followed by
+-   * part entries, find the offset to back up GPT */
+-  Offset = (2 * PartEntryArrSz);
+-  if (Sz < (Offset + (BlkSz * 3))) {
+-    DEBUG ((EFI_D_ERROR, "Gpt Image size is invalid!!\n"));
+-    return FAILURE;
++    PrimaryGptHdr = Gpt + BlkSz;
++    ParseSecondaryGpt = FALSE;
++    Ret = ParseGptHeader (&PrimaryHeaderData, PrimaryGptHdr, DeviceDensity,
++                          BlkSz);
++    if (Ret != SUCCESS) {
++      DEBUG ((EFI_D_ERROR, "GPT: Error processing primary GPT header\n"));
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid primary GPT header");
++      return EFI_VOLUME_CORRUPTED;
++    }
++
++    RawEntryBytes = PrimaryHeaderData.PartEntrySz * PrimaryHeaderData.MaxPtCnt;
++    RawEntryBlks = (RawEntryBytes + BlkSz - 1) / BlkSz;
++    PartEntryArrSz = RawEntryBlks * BlkSz;
++    if (PartEntryArrSz < MIN_PARTITION_ARRAY_SIZE) {
++      PartEntryArrSz = MIN_PARTITION_ARRAY_SIZE;
++    }
++
++    BothTotalSz = (3 * BlkSz) + (2 * PartEntryArrSz);
++    MainPaddedSz = (2 * BlkSz) + PartEntryArrSz;
++    MainCompactSz = (2 * BlkSz) + (RawEntryBlks * BlkSz);
++
++    if (Sz == BothTotalSz) {
++      Kind = GPT_IMAGE_KIND_BOTH;
++
++      if (VerifyGptEntryArrayCrc (Gpt + (2 * BlkSz), &PrimaryHeaderData) !=
++          SUCCESS) {
++        DEBUG ((EFI_D_ERROR, "GPT primary entry array CRC mismatch\n"));
++        SetGptErrMsg (ErrMsg, ErrMsgSize,
++                      "GPT primary entry array CRC mismatch");
++        return EFI_VOLUME_CORRUPTED;
++      }
++
++      SecondaryGptHdr = Gpt + (2 * BlkSz) + (2 * PartEntryArrSz);
++      ParseSecondaryGpt = TRUE;
++      Ret = ParseGptHeader (&SecondaryHeaderData, SecondaryGptHdr,
++                            DeviceDensity, BlkSz);
++      ParseSecondaryGpt = FALSE;
++      if (Ret != SUCCESS) {
++        DEBUG ((EFI_D_ERROR, "GPT: Error processing backup GPT header\n"));
++        SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid backup GPT header");
++        return EFI_VOLUME_CORRUPTED;
++      }
++
++      if ((PrimaryHeaderData.MaxPtCnt != SecondaryHeaderData.MaxPtCnt) ||
++          (PrimaryHeaderData.PartEntrySz != SecondaryHeaderData.PartEntrySz) ||
++          (PrimaryHeaderData.HeaderSz != SecondaryHeaderData.HeaderSz) ||
++          (PrimaryHeaderData.FirstUsableLba !=
++           SecondaryHeaderData.FirstUsableLba) ||
++          (PrimaryHeaderData.LastUsableLba !=
++           SecondaryHeaderData.LastUsableLba) ||
++          (PrimaryHeaderData.PartEntryCrc !=
++           SecondaryHeaderData.PartEntryCrc) ||
++          (CompareMem (PrimaryGptHdr + GPT_DISK_GUID_OFFSET,
++                       SecondaryGptHdr + GPT_DISK_GUID_OFFSET,
++                       GUID_SIZE) != 0)) {
++        DEBUG ((EFI_D_ERROR, "GPT: Primary and backup header geometry mismatch\n"));
++        SetGptErrMsg (ErrMsg, ErrMsgSize, "GPT primary/backup header mismatch");
++        return EFI_VOLUME_CORRUPTED;
++      }
++
++      if (VerifyGptEntryArrayCrc (Gpt + (2 * BlkSz) + PartEntryArrSz,
++                                  &SecondaryHeaderData) != SUCCESS) {
++        DEBUG ((EFI_D_ERROR, "GPT backup entry array CRC mismatch\n"));
++        SetGptErrMsg (ErrMsg, ErrMsgSize, "GPT backup entry array CRC mismatch");
++        return EFI_VOLUME_CORRUPTED;
++      }
++
++      if (CompareMem (Gpt + (2 * BlkSz),
++                      Gpt + (2 * BlkSz) + PartEntryArrSz,
++                      RawEntryBytes) != 0) {
++        DEBUG ((EFI_D_ERROR, "GPT primary/backup entries mismatch\n"));
++        SetGptErrMsg (ErrMsg, ErrMsgSize, "GPT primary/backup entries mismatch");
++        return EFI_VOLUME_CORRUPTED;
++      }
++
++      WorkBuf = AllocateZeroPool (BothTotalSz);
++      if (WorkBuf == NULL) {
++        SetGptErrMsg (ErrMsg, ErrMsgSize, "Out of memory for GPT buffer");
++        return EFI_OUT_OF_RESOURCES;
++      }
++
++      gBS->CopyMem (WorkBuf, Gpt, BlkSz);
++      gBS->CopyMem (WorkBuf + BlkSz, PrimaryGptHdr, PrimaryHeaderData.HeaderSz);
++      gBS->CopyMem (WorkBuf + (2 * BlkSz), Gpt + (2 * BlkSz), RawEntryBytes);
++      gBS->CopyMem (WorkBuf + (2 * BlkSz) + PartEntryArrSz,
++                    Gpt + (2 * BlkSz) + PartEntryArrSz, RawEntryBytes);
++      gBS->CopyMem (WorkBuf + (2 * BlkSz) + (2 * PartEntryArrSz),
++                    SecondaryGptHdr, SecondaryHeaderData.HeaderSz);
++    } else if ((Sz == MainPaddedSz) || (Sz == MainCompactSz)) {
++      Kind = GPT_IMAGE_KIND_MAIN_ONLY;
++
++      if (VerifyGptEntryArrayCrc (Gpt + (2 * BlkSz), &PrimaryHeaderData) !=
++          SUCCESS) {
++        DEBUG ((EFI_D_ERROR, "GPT primary entry array CRC mismatch\n"));
++        SetGptErrMsg (ErrMsg, ErrMsgSize,
++                      "GPT primary entry array CRC mismatch");
++        return EFI_VOLUME_CORRUPTED;
++      }
++
++      if (!AllowSingleSidedGpt) {
++        DEBUG ((EFI_D_WARN,
++                "WriteGpt: rejecting primary-only GPT without unlock_critical\n"));
++        SetGptErrMsg (ErrMsg, ErrMsgSize,
++                      "Single-sided GPT requires unlock_critical");
++        return EFI_ACCESS_DENIED;
++      }
++
++      WorkBuf = AllocateZeroPool (BothTotalSz);
++      if (WorkBuf == NULL) {
++        SetGptErrMsg (ErrMsg, ErrMsgSize, "Out of memory for GPT buffer");
++        return EFI_OUT_OF_RESOURCES;
++      }
++
++      gBS->CopyMem (WorkBuf, Gpt, BlkSz);
++      gBS->CopyMem (WorkBuf + BlkSz, PrimaryGptHdr, PrimaryHeaderData.HeaderSz);
++      gBS->CopyMem (WorkBuf + (2 * BlkSz), Gpt + (2 * BlkSz), RawEntryBytes);
++      gBS->CopyMem (WorkBuf + (2 * BlkSz) + PartEntryArrSz, Gpt + (2 * BlkSz),
++                    RawEntryBytes);
++      gBS->CopyMem (WorkBuf + (2 * BlkSz) + (2 * PartEntryArrSz),
++                    PrimaryGptHdr, PrimaryHeaderData.HeaderSz);
++    } else {
++      DEBUG ((EFI_D_ERROR,
++              "Gpt Image size is invalid!! (sz=%u expected both=%u main=%u/%u)\n",
++              Sz, BothTotalSz, MainPaddedSz, MainCompactSz));
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid GPT image size");
++      return EFI_VOLUME_CORRUPTED;
++    }
++  } else {
++    UINT8 *CandidateHdr;
++    UINT64 HdrSpanBlks;
++
++    if ((Sz < (2 * BlkSz)) || ((Sz % BlkSz) != 0) ||
++        (Sz > (BlkSz + MIN_PARTITION_ARRAY_SIZE))) {
++      DEBUG ((EFI_D_ERROR, "Gpt Image size is invalid!\n"));
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid GPT image format or size");
++      return EFI_VOLUME_CORRUPTED;
++    }
++
++    CandidateHdr = Gpt + (Sz - BlkSz);
++    ParseSecondaryGpt = TRUE;
++    Ret = ParseGptHeader (&SecondaryHeaderData, CandidateHdr, DeviceDensity,
++                          BlkSz);
++    ParseSecondaryGpt = FALSE;
++    if (Ret != SUCCESS) {
++      DEBUG ((EFI_D_ERROR, "GPT: Error processing backup GPT header\n"));
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid GPT image format or header");
++      return EFI_VOLUME_CORRUPTED;
++    }
++
++    RawEntryBytes =
++        SecondaryHeaderData.PartEntrySz * SecondaryHeaderData.MaxPtCnt;
++    RawEntryBlks = (RawEntryBytes + BlkSz - 1) / BlkSz;
++    PartEntryArrSz = RawEntryBlks * BlkSz;
++    if (PartEntryArrSz < MIN_PARTITION_ARRAY_SIZE) {
++      PartEntryArrSz = MIN_PARTITION_ARRAY_SIZE;
++    }
++
++    BothTotalSz = (3 * BlkSz) + (2 * PartEntryArrSz);
++    BackupPaddedSz = PartEntryArrSz + BlkSz;
++    BackupCompactSz = (RawEntryBlks * BlkSz) + BlkSz;
++    HdrSpanBlks = SecondaryHeaderData.MyLba - SecondaryHeaderData.PartitionEntryLba;
++
++    if ((HdrSpanBlks < RawEntryBlks) ||
++        (HdrSpanBlks > (PartEntryArrSz / BlkSz)) ||
++        ((Sz != BackupPaddedSz) && (Sz != BackupCompactSz) &&
++         (Sz != (((UINT32)HdrSpanBlks * BlkSz) + BlkSz)))) {
++      DEBUG ((EFI_D_ERROR,
++              "Gpt Image size is invalid!! (backup sz=%u span=%lu expected=%u/%u)\n",
++              Sz, HdrSpanBlks, BackupPaddedSz, BackupCompactSz));
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Invalid backup GPT image size");
++      return EFI_VOLUME_CORRUPTED;
++    }
++
++    if (VerifyGptEntryArrayCrc (Gpt, &SecondaryHeaderData) != SUCCESS) {
++      DEBUG ((EFI_D_ERROR, "GPT backup entry array CRC mismatch\n"));
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "GPT backup entry array CRC mismatch");
++      return EFI_VOLUME_CORRUPTED;
++    }
++
++    Kind = GPT_IMAGE_KIND_BACKUP_ONLY;
++    if (!AllowSingleSidedGpt) {
++      DEBUG ((EFI_D_WARN,
++              "WriteGpt: rejecting backup-only GPT without unlock_critical\n"));
++      SetGptErrMsg (ErrMsg, ErrMsgSize,
++                    "Single-sided GPT requires unlock_critical");
++      return EFI_ACCESS_DENIED;
++    }
++
++    WorkBuf = AllocateZeroPool (BothTotalSz);
++    if (WorkBuf == NULL) {
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Out of memory for GPT buffer");
++      return EFI_OUT_OF_RESOURCES;
++    }
++
++    if (!EraseLun) {
++      Status = BlockIo->ReadBlocks (BlockIo, BlockIo->Media->MediaId, 0, BlkSz,
++                                    (VOID *)WorkBuf);
++      if (EFI_ERROR (Status) ||
++          (PartitionVerifyMbrSignature (BlkSz, WorkBuf) != SUCCESS) ||
++          (WorkBuf[MBR_PARTITION_RECORD + OS_TYPE] != GPT_PROTECTIVE)) {
++        InitProtectiveMbr (WorkBuf, BlkSz);
++      }
++    } else {
++      InitProtectiveMbr (WorkBuf, BlkSz);
++    }
++
++    PrimaryGptHdr = WorkBuf + BlkSz;
++    SecondaryGptHdr = WorkBuf + (2 * BlkSz) + (2 * PartEntryArrSz);
++    gBS->CopyMem (PrimaryGptHdr, CandidateHdr, SecondaryHeaderData.HeaderSz);
++    gBS->CopyMem (SecondaryGptHdr, CandidateHdr, SecondaryHeaderData.HeaderSz);
++    PUT_LONG_LONG (PrimaryGptHdr + PRIMARY_HEADER_OFFSET, (UINT64)GPT_LBA);
++    PUT_LONG_LONG (PrimaryGptHdr + PARTITION_ENTRIES_OFFSET,
++                   (UINT64)(GPT_LBA + GPT_HDR_BLOCKS));
++
++    gBS->CopyMem (WorkBuf + (2 * BlkSz), Gpt, RawEntryBytes);
++    gBS->CopyMem (WorkBuf + (2 * BlkSz) + PartEntryArrSz, Gpt, RawEntryBytes);
++
++    PrimaryHeaderData = SecondaryHeaderData;
++    PrimaryHeaderData.MyLba = GPT_LBA;
++    PrimaryHeaderData.PartitionEntryLba = GPT_LBA + GPT_HDR_BLOCKS;
+   }
+-  SecondaryGptHdr = Offset + BlkSz + PrimaryGptHdr;
+-  ParseSecondaryGpt = TRUE;
+ 
+-  Ret = ParseGptHeader (&GptHeader, SecondaryGptHdr, DeviceDensity, BlkSz);
+-  if (Ret) {
+-    DEBUG ((EFI_D_ERROR, "GPT: Error processing backup GPT header\n"));
+-    return Ret;
++  if (DetectedKind != NULL) {
++    *DetectedKind = Kind;
+   }
+ 
+-  Ret = PatchGpt (Gpt, DeviceDensity, PartEntryArrSz, &GptHeader, BlkSz);
+-  if (Ret) {
++  Ret = PatchGpt (WorkBuf, DeviceDensity, PartEntryArrSz, &PrimaryHeaderData,
++                  BlkSz);
++  if (Ret != SUCCESS) {
+     DEBUG ((EFI_D_ERROR, "Failed to patch GPT\n"));
+-    return Ret;
+-  }
+-  /* Erase the entire card */
+-  Status = ErasePartition (BlockIo, BlockIoHandle[0].Handle);
+-  if (Status != EFI_SUCCESS) {
+-    DEBUG ((EFI_D_ERROR, "Error erasing the storage device: %r\n", Status));
+-    return FAILURE;
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "GPT patch or bounds/overlap check failed");
++    Status = EFI_VOLUME_CORRUPTED;
++    goto Exit;
++  }
++
++  if (Kind == GPT_IMAGE_KIND_MAIN_ONLY) {
++    DEBUG ((EFI_D_WARN,
++            "WriteGpt: primary-only GPT (%u B); synthesizing backup GPT for LUN %d\n",
++            Sz, Lun));
++    if (InfoCb != NULL) {
++      InfoCb ("NOAVB: primary-only GPT; synthesizing backup GPT");
++    }
++  } else if (Kind == GPT_IMAGE_KIND_BACKUP_ONLY) {
++    DEBUG ((EFI_D_WARN,
++            "WriteGpt: backup-only GPT (%u B); synthesizing primary GPT for LUN %d\n",
++            Sz, Lun));
++    if (InfoCb != NULL) {
++      InfoCb ("NOAVB: backup-only GPT; synthesizing primary GPT");
++    }
+   }
+ 
+-  /* write the protective MBR */
+-  Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, 0, BlkSz,
+-                                 (VOID *)Gpt);
+-  if (EFI_ERROR (Status)) {
+-    DEBUG ((EFI_D_ERROR, "Error writing protective MBR: %x\n", Status));
+-    return FAILURE;
++  /* Optionally erase the entire card before writing the GPT. Xiaomi-style
++   * `flash partition:<LUN>` keeps LUN data intact; only the explicit
++   * `partition-erase:<LUN>` target erases the whole LUN. */
++  if (EraseLun) {
++    Status = ErasePartition (BlockIo, BlockIoHandle[0].Handle);
++    if (Status != EFI_SUCCESS) {
++      DEBUG ((EFI_D_ERROR, "Error erasing the storage device: %r\n", Status));
++      SetGptErrMsg (ErrMsg, ErrMsgSize, "Failed to erase LUN before GPT update");
++      goto Exit;
++    }
++  } else {
++    DEBUG ((EFI_D_INFO, "Skipping LUN erase before GPT update\n"));
+   }
+ 
+-  /* Write the primary GPT header, which is at an offset of BlkSz */
+-  Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, 1, BlkSz,
+-                                 (VOID *)PrimaryGptHdr);
++  PrimaryGptHdr = WorkBuf + BlkSz;
++  PrimaryEntries = PrimaryGptHdr + BlkSz;
++  SecondaryEntries = PrimaryEntries + PartEntryArrSz;
++  SecondaryGptHdr = PrimaryEntries + (2 * PartEntryArrSz);
++
++  BackUpGptLba = GET_LLWORD_FROM_BYTE (&PrimaryGptHdr[BACKUP_HEADER_OFFSET]);
++  PrimaryEntryLba =
++      GET_LLWORD_FROM_BYTE (&PrimaryGptHdr[PARTITION_ENTRIES_OFFSET]);
++  BackupEntryLba =
++      GET_LLWORD_FROM_BYTE (&SecondaryGptHdr[PARTITION_ENTRIES_OFFSET]);
++
++  /* Phase 1: write and flush the backup GPT first so a valid backup exists
++   * before touching primary GPT structures. */
++  Status =
++      BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, BackupEntryLba,
++                            PartEntryArrSz, (VOID *)SecondaryEntries);
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((EFI_D_ERROR, "Error writing primary GPT header: %r\n", Status));
+-    return FAILURE;
++    DEBUG ((EFI_D_ERROR,
++            "Error writing partition entries array for Secondary Table: %x\n",
++            Status));
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Error writing backup GPT entries");
++    goto Exit;
+   }
+ 
+-  /* Write the back up GPT header */
+-  BackUpGptLba = GET_LLWORD_FROM_BYTE (&PrimaryGptHdr[BACKUP_HEADER_OFFSET]);
+   Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, BackUpGptLba,
+                                  BlkSz, (VOID *)SecondaryGptHdr);
+   if (EFI_ERROR (Status)) {
+     DEBUG ((EFI_D_ERROR, "Error writing secondary GPT header: %x\n", Status));
+-    return FAILURE;
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Error writing backup GPT header");
++    goto Exit;
+   }
+ 
+-  /* write Partition Entries for primary partition table*/
+-  PartEntryArrSt = PrimaryGptHdr + BlkSz;
+-  PartitionEntryLba =
+-      GET_LLWORD_FROM_BYTE (&PrimaryGptHdr[PARTITION_ENTRIES_OFFSET]);
+-  Status =
+-      BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, PartitionEntryLba,
+-                            PartEntryArrSz, (VOID *)PartEntryArrSt);
++  Status = BlockIo->FlushBlocks (BlockIo);
+   if (EFI_ERROR (Status)) {
+     DEBUG ((EFI_D_ERROR,
+-            "Error writing partition entries array for Primary Table: %x\n",
++            "Error flushing partition entries array for Secondary Table: %x\n",
+             Status));
+-    return FAILURE;
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Error flushing backup GPT");
++    goto Exit;
+   }
+ 
+-  /* write Partition Entries for secondary partition table*/
+-  PartEntryArrSt = PrimaryGptHdr + BlkSz + PartEntryArrSz;
+-  PartitionEntryLba =
+-      GET_LLWORD_FROM_BYTE (&SecondaryGptHdr[PARTITION_ENTRIES_OFFSET]);
++  DEBUG ((EFI_D_INFO,
++          "WriteGpt: Phase 1 backup GPT flushed (hdr=0x%lx entries=0x%lx)\n",
++          (UINT64)BackUpGptLba, (UINT64)BackupEntryLba));
++
++  /* Phase 2: write primary entries, primary header, and protective MBR, then
++   * flush. */
+   Status =
+-      BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, PartitionEntryLba,
+-                            PartEntryArrSz, (VOID *)PartEntryArrSt);
++      BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, PrimaryEntryLba,
++                            PartEntryArrSz, (VOID *)PrimaryEntries);
+   if (EFI_ERROR (Status)) {
+     DEBUG ((EFI_D_ERROR,
+-            "Error writing partition entries array for Secondary Table: %x\n",
++            "Error writing partition entries array for Primary Table: %x\n",
+             Status));
+-    return FAILURE;
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Error writing primary GPT entries");
++    goto Exit;
++  }
++
++  Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, GPT_LBA,
++                                 BlkSz, (VOID *)PrimaryGptHdr);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR, "Error writing primary GPT header: %r\n", Status));
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Error writing primary GPT header");
++    goto Exit;
++  }
++
++  Status = BlockIo->WriteBlocks (BlockIo, BlockIo->Media->MediaId, 0, BlkSz,
++                                 (VOID *)WorkBuf);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR, "Error writing protective MBR: %x\n", Status));
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Error writing protective MBR");
++    goto Exit;
+   }
+ 
+   Status = BlockIo->FlushBlocks (BlockIo);
+   if (EFI_ERROR (Status)) {
+-    DEBUG ((EFI_D_ERROR,
+-            "Error flushing partition entries array for Secondary Table: %x\n",
+-            Status));
+-    return FAILURE;
++    DEBUG ((EFI_D_ERROR, "Error flushing primary GPT blocks: %r\n", Status));
++    SetGptErrMsg (ErrMsg, ErrMsgSize, "Error flushing primary GPT");
++    goto Exit;
+   }
+ 
+-  FlashingGpt = 0;
+   gBS->SetMem ((VOID *)Gpt, Sz, 0x0);
+-
+   DEBUG ((EFI_D_ERROR, "Updated Partition Table Successfully\n"));
+-  return SUCCESS;
++  Status = EFI_SUCCESS;
++
++Exit:
++  if (WorkBuf != NULL) {
++    gBS->SetMem ((VOID *)WorkBuf, BothTotalSz, 0x0);
++    FreePool (WorkBuf);
++  }
++  return Status;
+ }
+ 
+ EFI_STATUS
+ UpdatePartitionTable (UINT8 *GptImage,
+                       UINT32 Sz,
+                       INT32 Lun,
+-                      struct StoragePartInfo *Ptable)
++                      struct StoragePartInfo *Ptable,
++                      BOOLEAN EraseLun,
++                      BOOLEAN AllowSingleSidedGpt,
++                      GPT_IMAGE_KIND *DetectedKind OPTIONAL,
++                      GPT_UPDATE_INFO_CB InfoCb OPTIONAL,
++                      CHAR8 *ErrMsg OPTIONAL,
++                      UINTN ErrMsgSize)
+ {
+-  EFI_STATUS Status = EFI_SUCCESS;
+-  UINT32 Ptype;
+-  UINT32 Ret;
++  EFI_STATUS Status;
+ 
+-  /* Check if the partition type is GPT */
+-  Ret = PartitionGetType (Sz, GptImage, &Ptype);
+-  if (Ret != 0) {
+-    DEBUG (
+-        (EFI_D_ERROR, "Failed to get partition type from input gpt image\n"));
+-    return EFI_NOT_FOUND;
+-  }
++  (VOID)Ptable;
+ 
+-  switch (Ptype) {
+-  case PARTITION_TYPE_GPT:
+-    DEBUG ((EFI_D_INFO, "Updating GPT partition\n"));
+-    FlashingGpt = TRUE;
+-    Ret = WriteGpt (Lun, Sz, GptImage);
+-    if (Ret != 0) {
+-      DEBUG ((EFI_D_ERROR, "Failed to write Gpt partition: %x\n", Ret));
+-      return EFI_VOLUME_CORRUPTED;
+-    }
+-    break;
+-  default:
+-    DEBUG ((EFI_D_ERROR, "Invalid Partition type: %x\n", Ptype));
+-    Status = EFI_UNSUPPORTED;
+-    break;
++  DEBUG ((EFI_D_INFO, "Updating GPT partition\n"));
++  FlashingGpt = TRUE;
++  Status = WriteGpt (Lun, Sz, GptImage, EraseLun, AllowSingleSidedGpt,
++                     DetectedKind, InfoCb, ErrMsg, ErrMsgSize);
++  FlashingGpt = FALSE;
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR, "Failed to write Gpt partition: %r\n", Status));
+   }
+ 
+   return Status;
+@@ -1778,6 +2311,58 @@
+   return EFI_SUCCESS;
+ }
+ 
++EFI_STATUS
++MarkCurrentSlotSuccessful (VOID)
++{
++  EFI_STATUS Status = EFI_SUCCESS;
++  Slot CurrentSlot = {{0}};
++  struct PartitionEntry *BootEntry = NULL;
++  UINT64 OldAttr;
++  UINT64 NewAttr;
++
++  Status = GetActiveSlot (&CurrentSlot);
++  if (EFI_ERROR (Status)) {
++    DEBUG ((EFI_D_ERROR,
++            "MarkCurrentSlotSuccessful: GetActiveSlot failed: %r\n",
++            Status));
++    return Status;
++  }
++
++  BootEntry = GetBootPartitionEntry (&CurrentSlot);
++  if (BootEntry == NULL) {
++    DEBUG ((EFI_D_ERROR,
++            "MarkCurrentSlotSuccessful: No boot partition entry for slot %s\n",
++            CurrentSlot.Suffix));
++    return EFI_NOT_FOUND;
++  }
++
++  OldAttr = BootEntry->PartEntry.Attributes;
++  if ((OldAttr & PART_ATT_SUCCESSFUL_VAL) == 0ULL) {
++    DEBUG ((EFI_D_WARN,
++            "MarkCurrentSlotSuccessful: Slot %s is pending OTA verification (Successful=0, attr=0x%lx); preserving state for Virtual A/B\n",
++            CurrentSlot.Suffix, OldAttr));
++    return EFI_SUCCESS;
++  }
++
++  NewAttr = (OldAttr & ~PART_ATT_UNBOOTABLE_VAL) |
++            PART_ATT_SUCCESSFUL_VAL |
++            PART_ATT_MAX_RETRY_COUNT_VAL;
++
++  if (NewAttr != OldAttr) {
++    BootEntry->PartEntry.Attributes = NewAttr;
++    UpdatePartitionAttributes (PARTITION_ATTRIBUTES);
++    DEBUG ((EFI_D_WARN,
++            "MarkCurrentSlotSuccessful: Slot %s attr 0x%lx -> 0x%lx\n",
++            CurrentSlot.Suffix, OldAttr, NewAttr));
++  } else {
++    DEBUG ((EFI_D_INFO,
++            "MarkCurrentSlotSuccessful: Slot %s already marked successful (0x%lx)\n",
++            CurrentSlot.Suffix, OldAttr));
++  }
++
++  return EFI_SUCCESS;
++}
++
+ STATIC EFI_STATUS
+ ValidateSlotGuids (Slot *BootableSlot)
+ {
+--- a/Library/BootLib/ShutdownServices.c
++++ b/Library/BootLib/ShutdownServices.c
+@@ -65,9 +65,117 @@
+ #include <Library/TimerLib.h>
+ #include <Library/UefiRuntimeServicesTableLib.h>
+ 
++#define PMK8550_PON_SOFT_SPARE_BUS_ID    0U
++#define PMK8550_PON_SOFT_SPARE_SLAVE_ID  0U
++#define PMK8550_SDAM2_RESTART_REG        0x7148U
++#define PMK8550_PON_SOFT_SPARE_MASK      0xFEU
++
++typedef struct _EFI_QCOM_SPMI_PROTOCOL EFI_QCOM_SPMI_PROTOCOL;
++
++typedef
++UINT32
++(EFIAPI *EFI_SPMI_READ_LONG) (
++  IN EFI_QCOM_SPMI_PROTOCOL *This,
++  IN UINT32                  BusId,
++  IN UINT32                  SlaveId,
++  IN UINT32                  Priority,
++  IN UINT32                  RegAddr,
++  OUT UINT8                 *Data,
++  IN UINT32                  DataLen,
++  OUT UINT32                *TotalBytesRead OPTIONAL
++  );
++
++typedef
++UINT32
++(EFIAPI *EFI_SPMI_WRITE_LONG) (
++  IN EFI_QCOM_SPMI_PROTOCOL *This,
++  IN UINT32                  BusId,
++  IN UINT32                  SlaveId,
++  IN UINT32                  Priority,
++  IN UINT32                  RegAddr,
++  IN UINT8                  *Data,
++  IN UINT32                  DataLen
++  );
++
++struct _EFI_QCOM_SPMI_PROTOCOL {
++  UINT64              Revision;
++  EFI_SPMI_READ_LONG  ReadLong;
++  EFI_SPMI_WRITE_LONG WriteLong;
++};
++
++STATIC EFI_GUID mQcomSpmiProtocolGuid = {
++  0xfa5f306b,
++  0xf47d,
++  0x4ac4,
++  { 0xa4, 0x7d, 0x88, 0x2f, 0x82, 0x04, 0xec, 0x30 }
++};
++
++STATIC VOID
++SyncPmicSoftSpareRebootReason (
++  IN UINT8 RebootReason
++  )
++{
++  EFI_STATUS             Status;
++  EFI_QCOM_SPMI_PROTOCOL *Spmi = NULL;
++  UINT8                  OldVal = 0;
++  UINT8                  NewVal = 0;
++  UINT32                 BytesRead = 0;
++  UINT32                 SpmiRes;
++
++  Status = gBS->LocateProtocol (&mQcomSpmiProtocolGuid, NULL, (VOID **)&Spmi);
++  if (EFI_ERROR (Status) || Spmi == NULL ||
++      Spmi->ReadLong == NULL || Spmi->WriteLong == NULL) {
++    DEBUG ((EFI_D_ERROR,
++            "PM_PON_SOFT_SPARE(0x7148): LocateProtocol(SPMI) failed: %r\n",
++            Status));
++    return;
++  }
++
++  SpmiRes = Spmi->ReadLong (Spmi,
++                            PMK8550_PON_SOFT_SPARE_BUS_ID,
++                            PMK8550_PON_SOFT_SPARE_SLAVE_ID,
++                            0,
++                            PMK8550_SDAM2_RESTART_REG,
++                            &OldVal,
++                            1,
++                            &BytesRead);
++  if (SpmiRes != 0) {
++    DEBUG ((EFI_D_ERROR,
++            "PM_PON_SOFT_SPARE(0x7148): ReadLong failed: res=0x%x\n",
++            SpmiRes));
++    return;
++  }
++
++  NewVal = (UINT8)((OldVal & 0x01U) |
++                   (((UINT32)RebootReason << 1) & PMK8550_PON_SOFT_SPARE_MASK));
++  if (NewVal != OldVal) {
++    SpmiRes = Spmi->WriteLong (Spmi,
++                               PMK8550_PON_SOFT_SPARE_BUS_ID,
++                               PMK8550_PON_SOFT_SPARE_SLAVE_ID,
++                               0,
++                               PMK8550_SDAM2_RESTART_REG,
++                               &NewVal,
++                               1);
++    if (SpmiRes != 0) {
++      DEBUG ((EFI_D_ERROR,
++              "PM_PON_SOFT_SPARE(0x7148): WriteLong(0x%02x) failed: res=0x%x\n",
++              NewVal,
++              SpmiRes));
++      return;
++    }
++  }
++
++  DEBUG ((EFI_D_WARN,
++          "PM_PON_SOFT_SPARE(0x7148): 0x%02x -> 0x%02x (reason=%u)\n",
++          OldVal,
++          NewVal,
++          RebootReason));
++}
++
+ EFI_STATUS ShutdownUefiBootServices (VOID)
+ {
+   EFI_STATUS Status;
++  EFI_PHYSICAL_ADDRESS LiveRingAddr = 0;
+   UINTN MemoryMapSize;
+   EFI_MEMORY_DESCRIPTOR *MemoryMap;
+   UINTN MapKey;
+@@ -75,7 +183,8 @@
+   UINT32 DescriptorVersion;
+   UINTN Pages;
+ 
+-  WaitForFlashFinished ();
++  FlushMuRingLogToLogFs ("exit-bs");
++  LiveRingAddr = GetLiveMuRingLogAddress ();
+ 
+   MemoryMap = NULL;
+   MemoryMapSize = 0;
+@@ -111,26 +220,46 @@
+     }
+   } while (EFI_ERROR (Status));
+ 
++  /* Stage 2 runs after stage 1 already called SCM EBS; the second SCM EBS
++   * leaves RPMH DRV2 AMC-finished IRQ enable cleared on this platform.
++   * Linux qcom_rpmh needs it set to see TCS completion IRQs. */
++  /* Clear any stale RPMH RSC SPI 5 (hwirq 37) pending/active state in GICD. */
++  *(volatile UINT32 *)(UINTN)0x17100284 = (1U << 5);
++  *(volatile UINT32 *)(UINTN)0x17100384 = (1U << 5);
++  *(volatile UINT32 *)(UINTN)0x17A20D08 = 0x01;
++  *(volatile UINT32 *)(UINTN)0x17A20D00 = 0x01;
++  *(volatile UINT32 *)(UINTN)0x17A20D24 = 0x00010000;
++  ArmDataSynchronizationBarrier ();
++
++  SealLiveMuRingLogAt (LiveRingAddr);
++
+   return Status;
+ }
+ 
+ #ifdef DISABLE_KERNEL_PROTOCOL
+ EFI_STATUS PreparePlatformHardware (VOID)
+ {
++  volatile UINTN StackMarker = 0;
++
+   ArmDisableBranchPrediction ();
+ 
+   /* ArmDisableAllExceptions */
+   ArmDisableInterrupts ();
+   ArmDisableAsynchronousAbort ();
+ 
+-  ArmCleanInvalidateDataCache ();
+-  ArmCleanDataCache ();
++  WriteBackInvalidateDataCacheRange (
++    (VOID *)(((UINTN)&StackMarker - 0x4000U) & ~(UINTN)0xFFFU),
++    0x10000U);
+   ArmInvalidateInstructionCache ();
++  ArmDataSynchronizationBarrier ();
+ 
+   ArmDisableDataCache ();
+   ArmDisableInstructionCache ();
+   ArmDisableMmu ();
+   ArmInvalidateTlb ();
++  ArmInvalidateInstructionCache ();
++  ArmDataSynchronizationBarrier ();
++  ArmInstructionSynchronizationBarrier ();
+   return EFI_SUCCESS;
+ }
+ #else
+@@ -139,14 +268,22 @@
+     UINTN RamdiskSizeActual, VOID *DeviceTreeLoadAddr,
+     UINTN DeviceTreeSizeActual, VOID *CallerStackCurrent, UINTN CallerStackBase)
+ {
+-  Thread *ThreadNum;
+-  VOID *StackBase;
+-  VOID **StackCurrent;
+-
+-  if (KernIntf->Version >= EFI_KERNEL_PROTOCOL_VERSION) {
++  Thread *ThreadNum = NULL;
++  VOID *StackBase = NULL;
++  VOID **StackCurrent = NULL;
++  BOOLEAN HasThreadStack = FALSE;
++  volatile UINTN StackMarker = 0;
++  UINTN LocalSp = (UINTN)&StackMarker;
++
++  if (KernIntf != NULL &&
++      KernIntf->Version >= EFI_KERNEL_PROTOCOL_VERSION &&
++      KernIntf->Thread != NULL) {
+     ThreadNum = KernIntf->Thread->GetCurrentThread ();
+-    StackCurrent = KernIntf->Thread->ThreadGetUnsafeSPCurrent (ThreadNum);
+-    StackBase = KernIntf->Thread->ThreadGetUnsafeSPBase (ThreadNum);
++    if (ThreadNum != NULL) {
++      StackCurrent = KernIntf->Thread->ThreadGetUnsafeSPCurrent (ThreadNum);
++      StackBase = KernIntf->Thread->ThreadGetUnsafeSPBase (ThreadNum);
++      HasThreadStack = (StackCurrent != NULL && (UINTN)StackBase > (UINTN)StackCurrent);
++    }
+   }
+ 
+   ArmDisableBranchPrediction ();
+@@ -156,23 +293,42 @@
+   ArmDisableAsynchronousAbort ();
+ 
+   // Clean, invalidate, disable data cache
+-  WriteBackInvalidateDataCacheRange (KernelLoadAddr, KernelSizeActual);
+-  WriteBackInvalidateDataCacheRange (RamdiskLoadAddr, RamdiskSizeActual);
+-  WriteBackInvalidateDataCacheRange (DeviceTreeLoadAddr, DeviceTreeSizeActual);
+-  if (KernIntf->Version >= EFI_KERNEL_PROTOCOL_VERSION) {
++  if (KernelLoadAddr != NULL && KernelSizeActual > 0) {
++    WriteBackInvalidateDataCacheRange (KernelLoadAddr, KernelSizeActual);
++  }
++  if (RamdiskLoadAddr != NULL && RamdiskSizeActual > 0) {
++    WriteBackInvalidateDataCacheRange (RamdiskLoadAddr, RamdiskSizeActual);
++  }
++  if (DeviceTreeLoadAddr != NULL && DeviceTreeSizeActual > 0) {
++    WriteBackInvalidateDataCacheRange (DeviceTreeLoadAddr, DeviceTreeSizeActual);
++  }
++  if (HasThreadStack) {
+     WriteBackInvalidateDataCacheRange ((VOID *)StackCurrent,
+                   (UINTN)StackBase - (UINTN)StackCurrent);
+-    WriteBackInvalidateDataCacheRange (CallerStackCurrent,
+-                  CallerStackBase - (UINTN)CallerStackCurrent);
+   }
+ 
+-  ArmCleanDataCache ();
+   ArmInvalidateInstructionCache ();
+ 
++  if (CallerStackCurrent != NULL && CallerStackBase > (UINTN)CallerStackCurrent) {
++    WriteBackInvalidateDataCacheRange (CallerStackCurrent,
++                  CallerStackBase - (UINTN)CallerStackCurrent);
++  }
++  if (CallerStackCurrent == NULL ||
++      LocalSp < (UINTN)CallerStackCurrent ||
++      LocalSp >= CallerStackBase) {
++    WriteBackInvalidateDataCacheRange (
++      (VOID *)((LocalSp - 0x4000U) & ~(UINTN)0xFFFU),
++      0x10000U);
++  }
++
++  ArmDataSynchronizationBarrier ();
+   ArmDisableDataCache ();
+   ArmDisableInstructionCache ();
+   ArmDisableMmu ();
+   ArmInvalidateTlb ();
++  ArmInvalidateInstructionCache ();
++  ArmDataSynchronizationBarrier ();
++  ArmInstructionSynchronizationBarrier ();
+   return EFI_SUCCESS;
+ }
+ #endif
+@@ -183,7 +339,10 @@
+   ResetDataType ResetData;
+   EFI_STATUS Status = EFI_INVALID_PARAMETER;
+ 
+-  WaitForFlashFinished ();
++  if (RebootReason != EMERGENCY_DLOAD) {
++    SyncPmicSoftSpareRebootReason (RebootReason);
++  }
++  FlushMuRingLogToLogFs ("reboot");
+ 
+   StrnCpyS (ResetData.DataBuffer, ARRAY_SIZE (ResetData.DataBuffer),
+             (CONST CHAR16 *)STR_RESET_PARAM, ARRAY_SIZE (STR_RESET_PARAM) - 1);
+@@ -204,7 +363,7 @@
+ {
+   EFI_STATUS Status = EFI_INVALID_PARAMETER;
+ 
+-  WaitForFlashFinished ();
++  FlushMuRingLogToLogFs ("shutdown");
+ 
+   gRT->ResetSystem (EfiResetShutdown, Status, 0, NULL);
+ 
