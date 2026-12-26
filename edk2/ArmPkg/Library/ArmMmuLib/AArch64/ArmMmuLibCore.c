@@ -699,14 +699,13 @@ ArmConfigureMmu (
 
   ZeroMem (TranslationTable, RootTableEntryCount * sizeof(UINT64));
 
-  // Disable MMU and caches. ArmDisableMmu() also invalidates the TLBs
-  ArmDisableMmu ();
-  ArmDisableDataCache ();
-  ArmDisableInstructionCache ();
-
-  // Make sure nothing sneaked into the cache
-  ArmCleanInvalidateDataCache ();
+  // Avoid set/way cache maintenance (ArmCleanInvalidateDataCache) here:
+  // MMU and D-cache are already disabled in PrePi, and set/way clean+invalidate
+  // can evict stale Stage-1 dirty lines over DRAM HobList/TranslationTable on
+  // real silicon. Only invalidate TLBs and I-cache before populating tables.
+  ArmInvalidateTlb ();
   ArmInvalidateInstructionCache ();
+  ArmDataSynchronizationBarrier ();
 
   TranslationTableAttribute = TT_ATTR_INDX_INVALID;
   while (MemoryTable->Length != 0) {

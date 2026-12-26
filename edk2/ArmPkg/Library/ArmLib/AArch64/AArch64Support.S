@@ -322,13 +322,18 @@ Loop1:
   mrs   x12, ccsidr_el1         // reads current Cache Size ID register (CCSIDR)
   and   x2, x12, #0x7           // extract the line length field
   add   x2, x2, #4              // add 4 for the line length offset (log2 16 bytes)
-  mov   x4, #0x400
-  sub   x4, x4, #1
-  and   x4, x4, x12, lsr #3     // x4 is the max number on the way size (right aligned)
+  // Check ID_AA64MMFR2_EL1.CCIDX (bits [23:20]) for 64-bit CCSIDR_EL1 format.
+  mrs   x14, id_aa64mmfr2_el1
+  ubfx  x14, x14, #20, #4
+  cbnz  x14, L_Ccidx64
+  ubfx  x4, x12, #3, #10        // x4 is the max number of ways (32-bit CCSIDR)
+  ubfx  x7, x12, #13, #15       // x7 is the max number of sets (32-bit CCSIDR)
+  b     L_CcidxDone
+L_Ccidx64:
+  ubfx  x4, x12, #3, #21        // x4 is the max number of ways (64-bit CCIDX)
+  ubfx  x7, x12, #32, #24       // x7 is the max number of sets (64-bit CCIDX)
+L_CcidxDone:
   clz   w5, w4                  // w5 is the bit position of the way size increment
-  mov   x7, #0x00008000
-  sub   x7, x7, #1
-  and   x7, x7, x12, lsr #13    // x7 is the max number of the index size (right aligned)
 
 Loop2:
   mov   x9, x4                  // x9 working copy of the max way size (right aligned)
