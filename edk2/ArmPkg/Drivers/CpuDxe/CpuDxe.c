@@ -83,7 +83,9 @@ CpuEnableInterrupt (
   IN EFI_CPU_ARCH_PROTOCOL          *This
   )
 {
-  ArmEnableInterrupts ();
+  if (mIrqHandlerRegistered) {
+    ArmEnableInterrupts ();
+  }
 
   return EFI_SUCCESS;
 }

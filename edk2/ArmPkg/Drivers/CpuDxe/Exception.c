@@ -11,6 +11,8 @@
 #include <Library/CpuExceptionHandlerLib.h>
 #include <Guid/VectorHandoffTable.h>
 
+BOOLEAN mIrqHandlerRegistered = FALSE;
+
 EFI_STATUS
 InitializeExceptions (
   IN EFI_CPU_ARCH_PROTOCOL    *Cpu
@@ -18,7 +20,6 @@ InitializeExceptions (
   EFI_STATUS                      Status;
   EFI_VECTOR_HANDOFF_INFO         *VectorInfoList;
   EFI_VECTOR_HANDOFF_INFO         *VectorInfo;
-  BOOLEAN                         IrqEnabled;
   BOOLEAN                         FiqEnabled;
 
   VectorInfo = (EFI_VECTOR_HANDOFF_INFO *)NULL;
@@ -27,33 +28,23 @@ InitializeExceptions (
     VectorInfo = VectorInfoList;
   }
 
+  //
+  // Mask IRQs/FIQs before taking over VBAR_EL1. Leave IRQs disabled here
+  // because the newly installed vector table has no IRQ handler registered
+  // until ArmGicDxe registers its handler and TimerDxe/TPL unmasks IRQs.
+  //
+  Cpu->DisableInterrupt (Cpu);
+
+  FiqEnabled = ArmGetFiqState ();
+  ArmDisableFiq ();
+
   // initialize the CpuExceptionHandlerLib so we take over the exception vector table from the DXE Core
   InitializeCpuExceptionHandlers(VectorInfo);
 
   Status = EFI_SUCCESS;
 
-  //
-  // Disable interrupts
-  //
-  Cpu->GetInterruptState (Cpu, &IrqEnabled);
-  Cpu->DisableInterrupt (Cpu);
-
-  //
-  // EFI does not use the FIQ, but a debugger might so we must disable
-  // as we take over the exception vectors.
-  //
-  FiqEnabled = ArmGetFiqState ();
-  ArmDisableFiq ();
-
   if (FiqEnabled) {
     ArmEnableFiq ();
-  }
-
-  if (IrqEnabled) {
-    //
-    // Restore interrupt state
-    //
-    Status = Cpu->EnableInterrupt (Cpu);
   }
 
   //
@@ -93,6 +84,12 @@ RegisterInterruptHandler(
   IN EFI_EXCEPTION_TYPE             InterruptType,
   IN EFI_CPU_INTERRUPT_HANDLER      InterruptHandler
   ) {
+  EFI_STATUS Status;
+
   // pass down to CpuExceptionHandlerLib
-  return (EFI_STATUS)RegisterCpuInterruptHandler(InterruptType, InterruptHandler);
+  Status = (EFI_STATUS)RegisterCpuInterruptHandler(InterruptType, InterruptHandler);
+  if (!EFI_ERROR (Status) && (InterruptType == ARM_ARCH_EXCEPTION_IRQ)) {
+    mIrqHandlerRegistered = (InterruptHandler != NULL);
+  }
+  return Status;
 }

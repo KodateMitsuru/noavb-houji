@@ -167,7 +167,11 @@ typedef INT64   INTN;
 /// Page allocation granularity for AARCH64
 ///
 #define DEFAULT_PAGE_ALLOCATION_GRANULARITY   (0x1000)
+#ifdef __DEPRECATED_AARCH64_4K_RUNTIME_GRANULARITY
+#define RUNTIME_PAGE_ALLOCATION_GRANULARITY   (0x1000)
+#else
 #define RUNTIME_PAGE_ALLOCATION_GRANULARITY   (0x10000)
+#endif
 
 //
 // Modifier to ensure that all protocol member functions and EFI intrinsics

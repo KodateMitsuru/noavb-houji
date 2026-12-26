@@ -96,6 +96,8 @@ CpuSetMemoryAttributes (
   IN UINT64                    Attributes
   );
 
+extern BOOLEAN mIrqHandlerRegistered;
+
 EFI_STATUS
 InitializeExceptions (
   IN EFI_CPU_ARCH_PROTOCOL    *Cpu
