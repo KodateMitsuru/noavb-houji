@@ -131,7 +131,6 @@
   HiiLib|MdeModulePkg/Library/UefiHiiLib/UefiHiiLib.inf
   UefiHiiServicesLib|MdeModulePkg/Library/UefiHiiServicesLib/UefiHiiServicesLib.inf
   SortLib|MdeModulePkg/Library/UefiSortLib/UefiSortLib.inf
-  ShellLib|ShellPkg/Library/UefiShellLib/UefiShellLib.inf
   FileHandleLib|MdePkg/Library/UefiFileHandleLib/UefiFileHandleLib.inf
 
   UefiRuntimeLib|MdePkg/Library/UefiRuntimeLib/UefiRuntimeLib.inf
@@ -176,28 +175,7 @@
 
 #######################
 # Add UART section here.
-!if $(USE_SCREEN_FOR_SERIAL_OUTPUT) == 1
-  !if $(USE_MEMORY_FOR_SERIAL_OUTPUT) == 1
-    SerialPortLib|HoujiPkg/Library/FrameBufferInMemorySerialPortLib/FrameBufferInMemorySerialPortLib.inf
-  !else
-    SerialPortLib|HoujiPkg/Library/FrameBufferSerialPortLib/FrameBufferSerialPortLib.inf
-  !endif
-!else
-  !if $(USE_MEMORY_FOR_SERIAL_OUTPUT) == 1
-    SerialPortLib|HoujiPkg/Library/InMemorySerialPortLib/InMemorySerialPortLib.inf
-  !else
-    !if $(USE_UART_GENI_FOR_SERIAL_OUTPUT) == 1
-      SerialPortLib|HoujiPkg/Library/QcomGeniSerialPortLib/QcomGeniSerialPortLib.inf
-    !else
-      !if $(USE_UART_DM_FOR_SERIAL_OUTPUT) == 1
-        SerialPortLib|HoujiPkg/Library/UartDmSerialPortLib/UartDmSerialPortLib.inf
-      !else
-        SerialPortLib|MdePkg/Library/BaseSerialPortLibNull/BaseSerialPortLibNull.inf
-      !endif
-    !endif
-  !endif
-!endif
-#
+  SerialPortLib|HoujiPkg/Library/QcomGeniSerialPortLib/QcomGeniSerialPortLib.inf
 ########################
 
   #
@@ -227,10 +205,6 @@
   # Secure Boot dependencies
   #
   AuthVariableLib|MdeModulePkg/Library/AuthVariableLibNull/AuthVariableLibNull.inf
-  
-  
-  # re-use the UserPhysicalPresent() dummy implementation from the ovmf tree
-  PlatformSecureLib|SecurityPkg/Library/PlatformSecureLibNull/PlatformSecureLibNull.inf
 
   # Security Libraries
   LockBoxLib            |MdeModulePkg/Library/LockBoxNullLib/LockBoxNullLib.inf
@@ -261,8 +235,6 @@
   CapsuleLib|MdeModulePkg/Library/DxeCapsuleLibNull/DxeCapsuleLibNull.inf
   BootLogoLib|MdeModulePkg/Library/BootLogoLib/BootLogoLib.inf
   PlatformBootManagerLib|HoujiPkg/Library/PlatformBootManagerLib/PlatformBootManagerLib.inf
-  BaseCryptLib|CryptoPkg/Library/BaseCryptLibNull/BaseCryptLibNull.inf
-  TlsLib|CryptoPkg/Library/TlsLibNull/TlsLibNull.inf
   CustomizedDisplayLib|MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.inf
   FrameBufferBltLib|MdeModulePkg/Library/FrameBufferBltLib/FrameBufferBltLib.inf
 
@@ -318,18 +290,6 @@
 
   
   
-  Tcg2PhysicalPresenceLib|SecurityPkg/Library/DxeTcg2PhysicalPresenceLib/DxeTcg2PhysicalPresenceLib.inf
-  
-  
-  
-  
-  
-
-  
-  
-  
-  
-
   UfsInfoLib|HoujiPkg/Library/UfsInfoLib/UfsInfoLib.inf
 
 
@@ -375,7 +335,6 @@
   MemoryAllocationLib|MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
   PerformanceLib|MdeModulePkg/Library/DxePerformanceLib/DxePerformanceLib.inf
   ReportStatusCodeLib|MdeModulePkg/Library/DxeReportStatusCodeLib/DxeReportStatusCodeLib.inf
-  ShellLib|ShellPkg/Library/UefiShellLib/UefiShellLib.inf
   UefiDecompressLib|MdePkg/Library/BaseUefiDecompressLib/BaseUefiTianoCustomDecompressLib.inf
 
 [LibraryClasses.common.UEFI_DRIVER]
@@ -398,24 +357,19 @@
   
 
 [BuildOptions]
-  *_CLANGPDB_AARCH64_CC_FLAGS = -Wno-unused-const-variable -Wno-sometimes-uninitialized -Wno-unaligned-access -D CLANG -Wno-ignored-pragma-optimize -fno-stack-protector
   *_CLANG35_AARCH64_CC_FLAGS = -Wno-unused-const-variable -Wno-unused-but-set-variable -Wno-sometimes-uninitialized -Wno-unaligned-access -D CLANG -Wno-ignored-pragma-optimize -fno-stack-protector -march=armv8.2-a+crypto+rcpc
   *_*_*_CC_FLAGS = -DSECURE_BOOT=$(SECURE_BOOT) -DUSE_MEMORY_FOR_SERIAL_OUTPUT=$(USE_MEMORY_FOR_SERIAL_OUTPUT) -DUSE_SCREEN_FOR_SERIAL_OUTPUT=$(USE_SCREEN_FOR_SERIAL_OUTPUT) -DPLATFORM_HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA=$(PLATFORM_HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA) -DPLATFORM_HAS_AMCNTENSET0_EL0_UNIMPLEMENTED_ERRATA=$(PLATFORM_HAS_AMCNTENSET0_EL0_UNIMPLEMENTED_ERRATA) -DPLATFORM_HAS_GIC_V3_WITHOUT_IRM_FLAG_SUPPORT_ERRATA=$(PLATFORM_HAS_GIC_V3_WITHOUT_IRM_FLAG_SUPPORT_ERRATA) -DPLATFORM_HAS_PSCI_MEMPROTECT_FAILING_ERRATA=$(PLATFORM_HAS_PSCI_MEMPROTECT_FAILING_ERRATA) -D __DEPRECATED_AARCH64_4K_RUNTIME_GRANULARITY
   *_*_*_CC_FLAGS = -DZ_SOLO -DPRODUCT_NAME=\"Houji\" -DINIT_BIN=\"/init\" -DENABLE_UPDATE_PARTITIONS_CMDS -DENABLE_BOOT_CMD -DENABLE_DEVICE_CRITICAL_LOCK_UNLOCK_CMDS -DUSERDATA_FS_TYPE=\"f2fs\" -DUSE_DUMMY_BCC -DREMOVE_CARVEOUT_REGION -DQSPA_BOOTCONFIG_ENABLE
 
 [BuildOptions.common.EDKII.SEC,BuildOptions.common.EDKII.MM_CORE_STANDALONE]
   GCC:*_GCC*_*_DLINK_FLAGS = -z common-page-size=0x1000
-  GCC:*_CLANGPDB_*_DLINK_FLAGS = /ALIGN:0x1000 /FILEALIGN:0x1000
 
 [BuildOptions.common.EDKII.DXE_CORE,BuildOptions.common.EDKII.DXE_DRIVER,BuildOptions.common.EDKII.UEFI_DRIVER,BuildOptions.common.EDKII.UEFI_APPLICATION,BuildOptions.common.EDKII.MM_CORE_STANDALONE,BuildOptions.common.EDKII.MM_STANDALONE]
   GCC:*_GCC*_*_DLINK_FLAGS = -z common-page-size=0x1000
-  GCC:*_CLANGPDB_*_DLINK_FLAGS = /ALIGN:0x1000
 
 [BuildOptions.common.EDKII.DXE_RUNTIME_DRIVER]
   GCC:*_GCC*_ARM_DLINK_FLAGS = -z common-page-size=0x1000
   GCC:*_GCC*_AARCH64_DLINK_FLAGS = -z common-page-size=0x10000
-  GCC:*_CLANGPDB_AARCH64_DLINK_FLAGS = /ALIGN:0x10000
-  RVCT:*_*_ARM_DLINK_FLAGS = --scatter $(EDK_TOOLS_PATH)/Scripts/Rvct-Align4K.sct
 
 [BuildOptions.AARCH64.EDKII.MM_CORE_STANDALONE,BuildOptions.AARCH64.EDKII.MM_STANDALONE]
   GCC:*_*_*_CC_FLAGS = -mstrict-align -march=armv8-a

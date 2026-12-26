@@ -235,10 +235,10 @@
    zutil.c
 --- a/QcomModulePkg.dec
 +++ b/QcomModulePkg.dec
-@@ -56,6 +56,9 @@
-   Library/OpenDice/open-dice/include
-   Library/OpenDice/boringssl/include
-   Library/OpenDice/open-dice/include/dice/config/boringssl_ed25519
+@@ -56,6 +56,6 @@
+-  Library/OpenDice/open-dice/include
+-  Library/OpenDice/boringssl/include
+-  Library/OpenDice/open-dice/include/dice/config/boringssl_ed25519
 +  EmbeddedPkg/Library/LibUfdt/include
 +  EmbeddedPkg/Library/LibUfdt/sysdeps/include
 +  EmbeddedPkg/Library/FdtLib

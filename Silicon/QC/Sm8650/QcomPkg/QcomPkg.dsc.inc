@@ -42,5 +42,4 @@
 
   PlatformPeiLib|QcomPkg/PlatformPei/PlatformPeiLib.inf
   PlatformPrePiLib|QcomPkg/Library/PlatformPrePiLib/PlatformPrePiLib.inf
-  AslUpdateLib|HoujiPkg/Library/DxeAslUpdateLib/DxeAslUpdateLib.inf
 
