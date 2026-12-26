@@ -234,7 +234,7 @@ GetChipInfo (struct BoardInfo *platform_board_info,
   if (EFI_ERROR (Status))
     return Status;
   Status = pChipInfoProtocol->GetChipId (pChipInfoProtocol,
-                                         &platform_board_info->RawChipId);
+                                         (EFIChipInfoIdType *)&platform_board_info->RawChipId);
   if (EFI_ERROR (Status))
     return Status;
   Status = pChipInfoProtocol->GetChipVersion (
@@ -382,10 +382,8 @@ GetDeviceHandleInfo (VOID *HndlInfo, UINT32 MaxHandles, MemCardType Type)
   case NVME:
     HandleFilter.RootDeviceType = &gEfiNvme0Guid;
     break;
-  case VBLK:
-    HandleFilter.RootDeviceType = &gVirtioMmioTransportGuid;
-    break;
   case UNKNOWN:
+  default:
     DEBUG ((EFI_D_ERROR, "Device type unknown\n"));
     return Status;
   }
@@ -749,6 +747,10 @@ BoardSerialNum (CHAR8 *StrSerialNum, UINT32 Len)
   UINT32 SerialNo;
   MemCardType Type = EMMC;
 
+  if ((StrSerialNum == NULL) || (Len == 0)) {
+    return EFI_INVALID_PARAMETER;
+  }
+
   Type = CheckRootDeviceType ();
   if ((Type == UNKNOWN) ||
         (Type == VBLK)) {
@@ -980,7 +982,7 @@ VOID BoardSoftSku (EFI_SOFT_SKU_ID *SKUId)
   Status = gBS->LocateProtocol (&gEfiSoftSkuProtocolGuid, NULL,
                                        (VOID **)&pSoftSkuProtocol);
   if (EFI_ERROR (Status)) {
-    DEBUG ((EFI_D_ERROR,
+    DEBUG ((EFI_D_INFO,
           "Locate EFI_SOFTSKU_Protocol failed, Status = (0x%x)\r\n", Status));
     return;
   }

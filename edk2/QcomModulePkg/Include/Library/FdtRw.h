@@ -30,11 +30,18 @@
 #ifndef __FDT_RW_H
 #define __FDT_RW_H
 
+#include <Library/MemoryAllocationLib.h>
+
 typedef struct _FDT_FIRST_LEVEL_NODE {
   CONST CHAR8 *NodeName;
   INT32 NodeOffset;
   struct _FDT_FIRST_LEVEL_NODE *Next;
 } FDT_FIRST_LEVEL_NODE;
+
+/* Avoid symbol collisions with MU_BASECORE BaseFdtLib (FdtLib.c) */
+#define FdtPathOffset FdtPathOffsetEx
+#define FdtSetProp    FdtSetPropEx
+#define FdtAddSubnode FdtAddSubnodeEx
 
 INT32 FdtPathOffset (CONST VOID *Fdt, CONST CHAR8 *Path);
 INT32 FdtGetPropLen (VOID *Fdt, INT32 Offset, CONST CHAR8 *Name);

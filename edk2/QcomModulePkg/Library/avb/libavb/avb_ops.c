@@ -111,7 +111,7 @@ STATIC AvbIOResult GetHandleInfo(const char *Partition, HandleInfo *HandleInfo)
 		return AVB_IO_RESULT_ERROR_IO;
 	}
 
-	AsciiStrToUnicodeStr(Partition, UnicodePartition);
+	AsciiStrToUnicodeStrS(Partition, UnicodePartition, ARRAY_SIZE(UnicodePartition));
 
 	HandleFilter.RootDeviceType = NULL;
 	HandleFilter.PartitionLabel = NULL;
@@ -146,6 +146,32 @@ STATIC AvbIOResult GetHandleInfo(const char *Partition, HandleInfo *HandleInfo)
 	return AVB_IO_RESULT_OK;
 }
 
+STATIC BOOLEAN HoujiIsMainVbmetaPartition(const char *Partition)
+{
+        return (avb_strcmp(Partition, "vbmeta") == 0 ||
+                avb_strcmp(Partition, "vbmeta_a") == 0 ||
+                avb_strcmp(Partition, "vbmeta_b") == 0);
+}
+
+STATIC const char *HoujiResolveVbmetaRemap(const char *Partition)
+{
+        HandleInfo RemapInfo[1];
+        if (HoujiIsMainVbmetaPartition(Partition)) {
+                /* Stage 1 renames vbmeta_a -> xbmeta_a. Redirect main vbmeta
+                 * reads back to that renamed partition first, preserving the
+                 * original slot-A vbmeta data/key/rollback index. */
+                if (avb_strcmp(Partition, "vbmeta_b") != 0 &&
+                    GetHandleInfo("xbmeta_a", RemapInfo) == AVB_IO_RESULT_OK) {
+                        return "xbmeta_a";
+                }
+                if (avb_strcmp(Partition, "vbmeta_b") != 0 &&
+                    GetHandleInfo("vbmeta_b", RemapInfo) == AVB_IO_RESULT_OK) {
+                        return "vbmeta_b";
+                }
+        }
+        return Partition;
+}
+
 typedef struct {
         CONST CHAR8 *Name;
         EFI_GUID *Guid;
@@ -167,6 +193,7 @@ AvbIOResult AvbReadFromPartition(AvbOps *Ops, const char *Partition, int64_t Rea
         UINT64 FullBlock = 0;
         UINT64 StartPageReadSize = 0;
         UINT64 LoadImageStartTime = GetTimerCountms ();
+        const char *EffectivePartition = NULL;
 
 	if (Partition == NULL || Buffer == NULL || OutNumRead == NULL || NumBytes <= 0) {
 		DEBUG((EFI_D_ERROR, "bad input paramaters\n"));
@@ -183,7 +210,8 @@ AvbIOResult AvbReadFromPartition(AvbOps *Ops, const char *Partition, int64_t Rea
                 BootStatsSetTimeStamp (BS_KERNEL_LOAD_INIT_BOOT_START);
         }
 
-        Result = GetHandleInfo (Partition, InfoList);
+        EffectivePartition = HoujiResolveVbmetaRemap (Partition);
+        Result = GetHandleInfo (EffectivePartition, InfoList);
         if (Result != AVB_IO_RESULT_OK) {
                 DEBUG ((EFI_D_ERROR,
                         "AvbGetSizeOfPartition: GetHandleInfo failed"));
@@ -594,8 +622,10 @@ AvbIOResult AvbGetUniqueGuidForPartition(AvbOps *Ops, const char *PartitionName,
 	HandleInfo HandleInfoList[1];
 	EFI_PARTITION_ENTRY *PartEntry = NULL;
 	CHAR16 UnicodePartition[MAX_GPT_NAME_SIZE] = {0};
+	const char *EffectiveName = NULL;
 
-	Result = GetHandleInfo(PartitionName, HandleInfoList);
+	EffectiveName = HoujiResolveVbmetaRemap(PartitionName);
+	Result = GetHandleInfo(EffectiveName, HandleInfoList);
 	if (Result != AVB_IO_RESULT_OK) {
 		DEBUG((EFI_D_ERROR,
 		       "AvbGetSizeOfPartition: GetHandleInfo failed"));
@@ -609,14 +639,14 @@ AvbIOResult AvbGetUniqueGuidForPartition(AvbOps *Ops, const char *PartitionName,
 		return AVB_IO_RESULT_ERROR_IO;
 	}
 
-	if ((AsciiStrLen(PartitionName) + 1) > ARRAY_SIZE(UnicodePartition)) {
+	if ((AsciiStrLen(EffectiveName) + 1) > ARRAY_SIZE(UnicodePartition)) {
 		DEBUG((EFI_D_ERROR, "AvbGetUniqueGuidForPartition: Partition "
 		                    "%a, name too large\n",
-		       PartitionName));
+		       EffectiveName));
 		return AVB_IO_RESULT_ERROR_IO;
 	}
 
-	AsciiStrToUnicodeStr(PartitionName, UnicodePartition);
+	AsciiStrToUnicodeStrS(EffectiveName, UnicodePartition, ARRAY_SIZE(UnicodePartition));
 
 	if (!(StrnCmp(UnicodePartition, PartEntry->PartitionName,
 	              StrLen(UnicodePartition)))) {
@@ -633,6 +663,7 @@ AvbIOResult AvbGetSizeOfPartition(AvbOps *Ops, const char *Partition, uint64_t *
 	AvbIOResult Result = AVB_IO_RESULT_OK;
 	HandleInfo HandleInfoList[1];
 	EFI_BLOCK_IO_PROTOCOL *BlockIo = NULL;
+	const char *EffectivePartition = NULL;
 
 	if (Ops == NULL || Partition == NULL || OutSizeNumBytes == NULL) {
 		DEBUG((EFI_D_ERROR,
@@ -640,7 +671,8 @@ AvbIOResult AvbGetSizeOfPartition(AvbOps *Ops, const char *Partition, uint64_t *
 		return AVB_IO_RESULT_ERROR_IO;
 	}
 
-	Result = GetHandleInfo(Partition, HandleInfoList);
+	EffectivePartition = HoujiResolveVbmetaRemap(Partition);
+	Result = GetHandleInfo(EffectivePartition, HandleInfoList);
 	if (Result != AVB_IO_RESULT_OK) {
 		DEBUG((EFI_D_ERROR,
 		       "AvbGetSizeOfPartition: GetHandleInfo failed"));

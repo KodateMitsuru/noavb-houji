@@ -65,9 +65,117 @@
 #include <Library/TimerLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 
+#define PMK8550_PON_SOFT_SPARE_BUS_ID    0U
+#define PMK8550_PON_SOFT_SPARE_SLAVE_ID  0U
+#define PMK8550_SDAM2_RESTART_REG        0x7148U
+#define PMK8550_PON_SOFT_SPARE_MASK      0xFEU
+
+typedef struct _EFI_QCOM_SPMI_PROTOCOL EFI_QCOM_SPMI_PROTOCOL;
+
+typedef
+UINT32
+(EFIAPI *EFI_SPMI_READ_LONG) (
+  IN EFI_QCOM_SPMI_PROTOCOL *This,
+  IN UINT32                  BusId,
+  IN UINT32                  SlaveId,
+  IN UINT32                  Priority,
+  IN UINT32                  RegAddr,
+  OUT UINT8                 *Data,
+  IN UINT32                  DataLen,
+  OUT UINT32                *TotalBytesRead OPTIONAL
+  );
+
+typedef
+UINT32
+(EFIAPI *EFI_SPMI_WRITE_LONG) (
+  IN EFI_QCOM_SPMI_PROTOCOL *This,
+  IN UINT32                  BusId,
+  IN UINT32                  SlaveId,
+  IN UINT32                  Priority,
+  IN UINT32                  RegAddr,
+  IN UINT8                  *Data,
+  IN UINT32                  DataLen
+  );
+
+struct _EFI_QCOM_SPMI_PROTOCOL {
+  UINT64              Revision;
+  EFI_SPMI_READ_LONG  ReadLong;
+  EFI_SPMI_WRITE_LONG WriteLong;
+};
+
+STATIC EFI_GUID mQcomSpmiProtocolGuid = {
+  0xfa5f306b,
+  0xf47d,
+  0x4ac4,
+  { 0xa4, 0x7d, 0x88, 0x2f, 0x82, 0x04, 0xec, 0x30 }
+};
+
+STATIC VOID
+SyncPmicSoftSpareRebootReason (
+  IN UINT8 RebootReason
+  )
+{
+  EFI_STATUS             Status;
+  EFI_QCOM_SPMI_PROTOCOL *Spmi = NULL;
+  UINT8                  OldVal = 0;
+  UINT8                  NewVal = 0;
+  UINT32                 BytesRead = 0;
+  UINT32                 SpmiRes;
+
+  Status = gBS->LocateProtocol (&mQcomSpmiProtocolGuid, NULL, (VOID **)&Spmi);
+  if (EFI_ERROR (Status) || Spmi == NULL ||
+      Spmi->ReadLong == NULL || Spmi->WriteLong == NULL) {
+    DEBUG ((EFI_D_ERROR,
+            "PM_PON_SOFT_SPARE(0x7148): LocateProtocol(SPMI) failed: %r\n",
+            Status));
+    return;
+  }
+
+  SpmiRes = Spmi->ReadLong (Spmi,
+                            PMK8550_PON_SOFT_SPARE_BUS_ID,
+                            PMK8550_PON_SOFT_SPARE_SLAVE_ID,
+                            0,
+                            PMK8550_SDAM2_RESTART_REG,
+                            &OldVal,
+                            1,
+                            &BytesRead);
+  if (SpmiRes != 0) {
+    DEBUG ((EFI_D_ERROR,
+            "PM_PON_SOFT_SPARE(0x7148): ReadLong failed: res=0x%x\n",
+            SpmiRes));
+    return;
+  }
+
+  NewVal = (UINT8)((OldVal & 0x01U) |
+                   (((UINT32)RebootReason << 1) & PMK8550_PON_SOFT_SPARE_MASK));
+  if (NewVal != OldVal) {
+    SpmiRes = Spmi->WriteLong (Spmi,
+                               PMK8550_PON_SOFT_SPARE_BUS_ID,
+                               PMK8550_PON_SOFT_SPARE_SLAVE_ID,
+                               0,
+                               PMK8550_SDAM2_RESTART_REG,
+                               &NewVal,
+                               1);
+    if (SpmiRes != 0) {
+      DEBUG ((EFI_D_ERROR,
+              "PM_PON_SOFT_SPARE(0x7148): WriteLong(0x%02x) failed: res=0x%x\n",
+              NewVal,
+              SpmiRes));
+      return;
+    }
+  }
+
+  DEBUG ((EFI_D_WARN,
+          "PM_PON_SOFT_SPARE(0x7148): 0x%02x -> 0x%02x (reason=%u)\n",
+          OldVal,
+          NewVal,
+          RebootReason));
+}
+
 EFI_STATUS ShutdownUefiBootServices (VOID)
 {
   EFI_STATUS Status;
+  EFI_PHYSICAL_ADDRESS LiveRingAddr = 0;
   UINTN MemoryMapSize;
   EFI_MEMORY_DESCRIPTOR *MemoryMap;
   UINTN MapKey;
@@ -75,7 +183,8 @@ EFI_STATUS ShutdownUefiBootServices (VOID)
   UINT32 DescriptorVersion;
   UINTN Pages;
 
-  WaitForFlashFinished ();
+  FlushMuRingLogToLogFs ("exit-bs");
+  LiveRingAddr = GetLiveMuRingLogAddress ();
 
   MemoryMap = NULL;
   MemoryMapSize = 0;
@@ -111,26 +220,46 @@ EFI_STATUS ShutdownUefiBootServices (VOID)
     }
   } while (EFI_ERROR (Status));
 
+  /* Stage 2 runs after stage 1 already called SCM EBS; the second SCM EBS
+   * leaves RPMH DRV2 AMC-finished IRQ enable cleared on this platform.
+   * Linux qcom_rpmh needs it set to see TCS completion IRQs. */
+  /* Clear any stale RPMH RSC SPI 5 (hwirq 37) pending/active state in GICD. */
+  *(volatile UINT32 *)(UINTN)0x17100284 = (1U << 5);
+  *(volatile UINT32 *)(UINTN)0x17100384 = (1U << 5);
+  *(volatile UINT32 *)(UINTN)0x17A20D08 = 0x01;
+  *(volatile UINT32 *)(UINTN)0x17A20D00 = 0x01;
+  *(volatile UINT32 *)(UINTN)0x17A20D24 = 0x00010000;
+  ArmDataSynchronizationBarrier ();
+
+  SealLiveMuRingLogAt (LiveRingAddr);
+
   return Status;
 }
 
 #ifdef DISABLE_KERNEL_PROTOCOL
 EFI_STATUS PreparePlatformHardware (VOID)
 {
+  volatile UINTN StackMarker = 0;
+
   ArmDisableBranchPrediction ();
 
   /* ArmDisableAllExceptions */
   ArmDisableInterrupts ();
   ArmDisableAsynchronousAbort ();
 
-  ArmCleanInvalidateDataCache ();
-  ArmCleanDataCache ();
+  WriteBackInvalidateDataCacheRange (
+    (VOID *)(((UINTN)&StackMarker - 0x4000U) & ~(UINTN)0xFFFU),
+    0x10000U);
   ArmInvalidateInstructionCache ();
+  ArmDataSynchronizationBarrier ();
 
   ArmDisableDataCache ();
   ArmDisableInstructionCache ();
   ArmDisableMmu ();
   ArmInvalidateTlb ();
+  ArmInvalidateInstructionCache ();
+  ArmDataSynchronizationBarrier ();
+  ArmInstructionSynchronizationBarrier ();
   return EFI_SUCCESS;
 }
 #else
@@ -139,14 +268,22 @@ EFI_STATUS PreparePlatformHardware (EFI_KERNEL_PROTOCOL *KernIntf,
     UINTN RamdiskSizeActual, VOID *DeviceTreeLoadAddr,
     UINTN DeviceTreeSizeActual, VOID *CallerStackCurrent, UINTN CallerStackBase)
 {
-  Thread *ThreadNum;
-  VOID *StackBase;
-  VOID **StackCurrent;
+  Thread *ThreadNum = NULL;
+  VOID *StackBase = NULL;
+  VOID **StackCurrent = NULL;
+  BOOLEAN HasThreadStack = FALSE;
+  volatile UINTN StackMarker = 0;
+  UINTN LocalSp = (UINTN)&StackMarker;
 
-  if (KernIntf->Version >= EFI_KERNEL_PROTOCOL_VERSION) {
+  if (KernIntf != NULL &&
+      KernIntf->Version >= EFI_KERNEL_PROTOCOL_VERSION &&
+      KernIntf->Thread != NULL) {
     ThreadNum = KernIntf->Thread->GetCurrentThread ();
-    StackCurrent = KernIntf->Thread->ThreadGetUnsafeSPCurrent (ThreadNum);
-    StackBase = KernIntf->Thread->ThreadGetUnsafeSPBase (ThreadNum);
+    if (ThreadNum != NULL) {
+      StackCurrent = KernIntf->Thread->ThreadGetUnsafeSPCurrent (ThreadNum);
+      StackBase = KernIntf->Thread->ThreadGetUnsafeSPBase (ThreadNum);
+      HasThreadStack = (StackCurrent != NULL && (UINTN)StackBase > (UINTN)StackCurrent);
+    }
   }
 
   ArmDisableBranchPrediction ();
@@ -156,23 +293,42 @@ EFI_STATUS PreparePlatformHardware (EFI_KERNEL_PROTOCOL *KernIntf,
   ArmDisableAsynchronousAbort ();
 
   // Clean, invalidate, disable data cache
-  WriteBackInvalidateDataCacheRange (KernelLoadAddr, KernelSizeActual);
-  WriteBackInvalidateDataCacheRange (RamdiskLoadAddr, RamdiskSizeActual);
-  WriteBackInvalidateDataCacheRange (DeviceTreeLoadAddr, DeviceTreeSizeActual);
-  if (KernIntf->Version >= EFI_KERNEL_PROTOCOL_VERSION) {
+  if (KernelLoadAddr != NULL && KernelSizeActual > 0) {
+    WriteBackInvalidateDataCacheRange (KernelLoadAddr, KernelSizeActual);
+  }
+  if (RamdiskLoadAddr != NULL && RamdiskSizeActual > 0) {
+    WriteBackInvalidateDataCacheRange (RamdiskLoadAddr, RamdiskSizeActual);
+  }
+  if (DeviceTreeLoadAddr != NULL && DeviceTreeSizeActual > 0) {
+    WriteBackInvalidateDataCacheRange (DeviceTreeLoadAddr, DeviceTreeSizeActual);
+  }
+  if (HasThreadStack) {
     WriteBackInvalidateDataCacheRange ((VOID *)StackCurrent,
                   (UINTN)StackBase - (UINTN)StackCurrent);
+  }
+
+  ArmInvalidateInstructionCache ();
+
+  if (CallerStackCurrent != NULL && CallerStackBase > (UINTN)CallerStackCurrent) {
     WriteBackInvalidateDataCacheRange (CallerStackCurrent,
                   CallerStackBase - (UINTN)CallerStackCurrent);
   }
+  if (CallerStackCurrent == NULL ||
+      LocalSp < (UINTN)CallerStackCurrent ||
+      LocalSp >= CallerStackBase) {
+    WriteBackInvalidateDataCacheRange (
+      (VOID *)((LocalSp - 0x4000U) & ~(UINTN)0xFFFU),
+      0x10000U);
+  }
 
-  ArmCleanDataCache ();
-  ArmInvalidateInstructionCache ();
-
+  ArmDataSynchronizationBarrier ();
   ArmDisableDataCache ();
   ArmDisableInstructionCache ();
   ArmDisableMmu ();
   ArmInvalidateTlb ();
+  ArmInvalidateInstructionCache ();
+  ArmDataSynchronizationBarrier ();
+  ArmInstructionSynchronizationBarrier ();
   return EFI_SUCCESS;
 }
 #endif
@@ -183,7 +339,10 @@ RebootDevice (UINT8 RebootReason)
   ResetDataType ResetData;
   EFI_STATUS Status = EFI_INVALID_PARAMETER;
 
-  WaitForFlashFinished ();
+  if (RebootReason != EMERGENCY_DLOAD) {
+    SyncPmicSoftSpareRebootReason (RebootReason);
+  }
+  FlushMuRingLogToLogFs ("reboot");
 
   StrnCpyS (ResetData.DataBuffer, ARRAY_SIZE (ResetData.DataBuffer),
             (CONST CHAR16 *)STR_RESET_PARAM, ARRAY_SIZE (STR_RESET_PARAM) - 1);
@@ -204,7 +363,7 @@ VOID ShutdownDevice (VOID)
 {
   EFI_STATUS Status = EFI_INVALID_PARAMETER;
 
-  WaitForFlashFinished ();
+  FlushMuRingLogToLogFs ("shutdown");
 
   gRT->ResetSystem (EfiResetShutdown, Status, 0, NULL);
 

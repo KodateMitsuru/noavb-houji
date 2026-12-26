@@ -80,13 +80,25 @@ GetDevInfo (DeviceInfo **DevInfoPtr)
 VOID
 GetBootloaderVersion (CHAR8 *BootloaderVersion, UINT32 Len)
 {
-  AsciiSPrint (BootloaderVersion, Len, "%a", DevInfo.bootloader_version);
+  if ((BootloaderVersion == NULL) || (Len == 0)) {
+    return;
+  }
+
+  DevInfo.bootloader_version[MAX_VERSION_LEN - 1] = '\0';
+  AsciiSPrint (BootloaderVersion, Len, "%a",
+               (DevInfo.bootloader_version[0] != '\0') ? DevInfo.bootloader_version : "unknown");
 }
 
 VOID
 GetRadioVersion (CHAR8 *RadioVersion, UINT32 Len)
 {
-  AsciiSPrint (RadioVersion, Len, "%a", DevInfo.radio_version);
+  if ((RadioVersion == NULL) || (Len == 0)) {
+    return;
+  }
+
+  DevInfo.radio_version[MAX_VERSION_LEN - 1] = '\0';
+  AsciiSPrint (RadioVersion, Len, "%a",
+               (DevInfo.radio_version[0] != '\0') ? DevInfo.radio_version : "unknown");
 }
 
 EFI_STATUS
@@ -255,26 +267,26 @@ UpdateDevInfo (CHAR16 *Pname, CHAR8 *ImgVersion)
   EFI_STATUS Status = EFI_SUCCESS;
 
   if (!StrCmp ((CONST CHAR16 *)Pname, (CONST CHAR16 *)L"bootloader")) {
-    AsciiStrnCpyS (DevInfo.bootloader_version, MAX_VERSION_LEN, PRODUCT_NAME,
-                   AsciiStrLen (PRODUCT_NAME));
+    AsciiStrnCpyS (DevInfo.bootloader_version, MAX_VERSION_LEN, FixedPcdGetPtr(PcdABLProduct),
+                   AsciiStrLen (FixedPcdGetPtr(PcdABLProduct)));
     AsciiStrnCatS (DevInfo.bootloader_version, MAX_VERSION_LEN, "-",
                    AsciiStrLen ("-"));
     AsciiStrnCatS (DevInfo.bootloader_version, MAX_VERSION_LEN, ImgVersion,
                    AsciiStrLen (ImgVersion));
   } else {
-    AsciiStrnCpyS (DevInfo.radio_version, MAX_VERSION_LEN, PRODUCT_NAME,
-                   AsciiStrLen (PRODUCT_NAME));
+    AsciiStrnCpyS (DevInfo.radio_version, MAX_VERSION_LEN, FixedPcdGetPtr(PcdABLProduct),
+                   AsciiStrLen (FixedPcdGetPtr(PcdABLProduct)));
     AsciiStrnCatS (DevInfo.radio_version, MAX_VERSION_LEN, "-",
                    AsciiStrLen ("-"));
     AsciiStrnCatS (DevInfo.radio_version, MAX_VERSION_LEN, ImgVersion,
                    AsciiStrLen (ImgVersion));
   }
 
-  Status =
+  /*Status =
       ReadWriteDeviceInfo (WRITE_CONFIG, (VOID *)&DevInfo, sizeof (DevInfo));
   if (Status != EFI_SUCCESS) {
     DEBUG ((EFI_D_ERROR, "Unable to Write Device Info: %r\n", Status));
-  }
+  }*/
   return Status;
 }
 
@@ -332,17 +344,107 @@ SetResetDeviceStateValue (BOOLEAN State)
 }
 #endif
 
+STATIC EFI_STATUS
+ReadDevInfoFromPartition (OUT DeviceInfo *OutDevInfo)
+{
+  EFI_STATUS Status;
+  EFI_BLOCK_IO_PROTOCOL *BlkIo = NULL;
+  PartiSelectFilter HandleFilter;
+  HandleInfo HandleInfoList[1];
+  UINT32 MaxHandles = ARRAY_SIZE (HandleInfoList);
+  UINT32 BlkIOAttrib = 0;
+  CHAR16 DevInfoLabel[] = L"devinfo";
+  UINT32 BlockSize;
+  UINTN AlignedSize;
+  VOID *Buf = NULL;
+
+  if (OutDevInfo == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  BlkIOAttrib = BLK_IO_SEL_MEDIA_TYPE_NON_REMOVABLE |
+                BLK_IO_SEL_PARTITIONED_GPT |
+                BLK_IO_SEL_MATCH_PARTITION_LABEL;
+
+  gBS->SetMem (&HandleFilter, sizeof (HandleFilter), 0);
+  HandleFilter.PartitionLabel = DevInfoLabel;
+
+  Status = GetBlkIOHandles (BlkIOAttrib, &HandleFilter, HandleInfoList, &MaxHandles);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "devinfo GetBlkIOHandles failed: %r\n", Status));
+    return Status;
+  }
+
+  if (MaxHandles == 0) {
+    DEBUG ((EFI_D_ERROR, "devinfo partition not found\n"));
+    return EFI_NOT_FOUND;
+  }
+
+  BlkIo = HandleInfoList[0].BlkIo;
+  if ((BlkIo == NULL) || (BlkIo->Media == NULL) || (BlkIo->Media->BlockSize == 0)) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  BlockSize = BlkIo->Media->BlockSize;
+  AlignedSize = ((sizeof (DeviceInfo) + BlockSize - 1) / BlockSize) * BlockSize;
+
+  Buf = AllocateZeroPool (AlignedSize);
+  if (Buf == NULL) {
+    DEBUG ((EFI_D_ERROR, "Failed to allocate buffer for devinfo partition\n"));
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Status = BlkIo->ReadBlocks (BlkIo, BlkIo->Media->MediaId, 0, AlignedSize, Buf);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((EFI_D_ERROR, "Failed to read devinfo partition: %r\n", Status));
+    FreePool (Buf);
+    return Status;
+  }
+
+  if (CompareMem (Buf, DEVICE_MAGIC, DEVICE_MAGIC_SIZE) != 0) {
+    DEBUG ((EFI_D_ERROR, "devinfo partition magic mismatch\n"));
+    FreePool (Buf);
+    return EFI_NOT_FOUND;
+  }
+
+  gBS->CopyMem (OutDevInfo, Buf, sizeof (DeviceInfo));
+  FreePool (Buf);
+  return EFI_SUCCESS;
+}
+
 EFI_STATUS DeviceInfoInit (VOID)
 {
   EFI_STATUS Status = EFI_SUCCESS;
 
   if (FirstReadDevInfo) {
+    gBS->SetMem (&DevInfo, sizeof (DevInfo), 0);
     Status =
         ReadWriteDeviceInfo (READ_CONFIG, (VOID *)&DevInfo, sizeof (DevInfo));
-    if (Status != EFI_SUCCESS) {
-      DEBUG ((EFI_D_ERROR, "Unable to Read Device Info: %r\n", Status));
-      return Status;
+    if (!EFI_ERROR (Status) &&
+        (CompareMem (DevInfo.magic, DEVICE_MAGIC, DEVICE_MAGIC_SIZE) == 0)) {
+    } else {
+      DEBUG ((EFI_D_INFO,
+              "Unable to Read Device Info via VBRwDeviceState (%r), trying devinfo\n",
+              Status));
+      gBS->SetMem (&DevInfo, sizeof (DevInfo), 0);
+      Status = ReadDevInfoFromPartition (&DevInfo);
+      if (!EFI_ERROR (Status)) {
+      } else {
+        DEBUG ((EFI_D_ERROR,
+                "Unable to Read devinfo partition (%r), using read-only defaults\n",
+                Status));
+        gBS->SetMem (&DevInfo, sizeof (DevInfo), 0);
+        gBS->CopyMem (DevInfo.magic, DEVICE_MAGIC, DEVICE_MAGIC_SIZE);
+        DevInfo.is_unlocked = !IsSecureBootEnabled ();
+        DevInfo.is_unlock_critical = DevInfo.is_unlocked;
+        DevInfo.is_charger_screen_enabled = FALSE;
+        DevInfo.verity_mode = TRUE;
+        Status = EFI_SUCCESS;
+      }
     }
+
+    DevInfo.bootloader_version[MAX_VERSION_LEN - 1] = '\0';
+    DevInfo.radio_version[MAX_VERSION_LEN - 1] = '\0';
 
 #ifdef AUTO_VIRT_ABL
     if (DevInfo.IsResetDeviceState == TRUE) {
@@ -383,12 +485,7 @@ EFI_STATUS DeviceInfoInit (VOID)
     }
     DevInfo.is_charger_screen_enabled = FALSE;
     DevInfo.verity_mode = TRUE;
-    Status =
-        ReadWriteDeviceInfo (WRITE_CONFIG, (VOID *)&DevInfo, sizeof (DevInfo));
-    if (Status != EFI_SUCCESS) {
-      DEBUG ((EFI_D_ERROR, "Unable to Write Device Info: %r\n", Status));
-      return Status;
-    }
+    /* Keep strictly read-only during init so RPMB/devinfo is never overwritten. */
   }
 
   return Status;

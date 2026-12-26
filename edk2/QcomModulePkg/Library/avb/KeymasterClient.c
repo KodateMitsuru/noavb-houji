@@ -33,6 +33,7 @@
 
 #include "KeymasterClient.h"
 #include "VerifiedBoot.h"
+#include <FastbootLib/FastbootCmds.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/Debug.h>
 #include <Library/DebugLib.h>
@@ -99,8 +100,7 @@ typedef enum {
 
   KEYMASTER_GET_VERSION = (KEYMASTER_UTILS_CMD_ID + 0UL),
   KEYMASTER_SET_ROT = (KEYMASTER_UTILS_CMD_ID + 1UL),
-  KEYMASTER_READ_KM_DEVICE_STATE = (KEYMASTER_UTILS_CMD_ID + 2UL),
-  KEYMASTER_WRITE_KM_DEVICE_STATE = (KEYMASTER_UTILS_CMD_ID + 3UL),
+  /* Legacy device-state read/write commands are intentionally not exposed. */
   KEYMASTER_MILESTONE_CALL = (KEYMASTER_UTILS_CMD_ID + 4UL),
   KEYMASTER_GET_AUTH_TOKEN_KEY = (KEYMASTER_UTILS_CMD_ID + 5UL),
   KEYMASTER_SECURE_WRITE_PROTECT = (KEYMASTER_UTILS_CMD_ID + 6UL),
@@ -211,6 +211,8 @@ KeyMasterStartApp (KMHandle *Handle)
   if (Status != EFI_SUCCESS) {
     DEBUG ((EFI_D_ERROR,
             "KeyMasterStartApp: QseecomStartApp failed status: %r\n", Status));
+    Handle->QseeComProtocol = NULL;
+    Handle->AppId = 0;
     return Status;
   }
 
@@ -225,6 +227,8 @@ KeyMasterStartApp (KMHandle *Handle)
             "KeyMasterStartApp: Get Version err, status: "
             "%d, response status: %d, Major: %d\n",
             Status, Rsp.Status, Rsp.Major));
+    Handle->QseeComProtocol = NULL;
+    Handle->AppId = 0;
     return EFI_LOAD_ERROR;
   }
   DEBUG ((EFI_D_VERBOSE, "KeyMasterStartApp success AppId: 0x%x, Major: %d\n",
@@ -347,9 +351,6 @@ KeyMasterSetRotAndBootState (KMRotAndBootState *BootState)
   KMSetRotRsp RotRsp = {0};
   KMSetBootStateReq BootStateReq = {0};
   KMSetBootStateRsp BootStateRsp = {0};
-#ifndef AUTO_VIRT_ABL
-  BOOLEAN secure_device = FALSE;
-#endif
   if (BootState == NULL) {
     DEBUG ((EFI_D_ERROR, "Invalid parameter BootState\n"));
     return EFI_INVALID_PARAMETER;
@@ -464,29 +465,42 @@ KeyMasterSetRotAndBootState (KMRotAndBootState *BootState)
   }
   DEBUG ((EFI_D_INFO, "KeyMasterSetRotAndBootState Set Boot State success\n"));
 
-#ifndef AUTO_VIRT_ABL
-  /* Provide boot tamper state to TZ */
-  if (((Status = IsSecureDevice (&secure_device)) == EFI_SUCCESS) &&
-      secure_device && (BootState->Color != GREEN)) {
-    if (AllowSetFuse ()) {
-      Status = SetFuse (TZ_HLOS_IMG_TAMPER_FUSE);
-      if (Status != EFI_SUCCESS) {
-        DEBUG ((EFI_D_ERROR, "KeyMasterSetRotAndBootState: "
-                             "SetFuse (TZ_HLOS_IMG_TAMPER_FUSE) fails!\n"));
-        return Status;
-      }
-      Status = SetFuse (TZ_HLOS_TAMPER_NOTIFY_FUSE);
-      if (Status != EFI_SUCCESS) {
-        DEBUG ((EFI_D_ERROR, "KeyMasterSetRotAndBootState: "
-                             "SetFuse (TZ_HLOS_TAMPER_NOTIFY_FUSE) fails!\n"));
-        return Status;
-      }
-    }
-  }
-#endif
-
+  /* Stage2: never call SetFuse; GREEN boot state must not burn tamper fuses. */
   DEBUG ((EFI_D_VERBOSE, "KeyMasterSetRotAndBootState success\n"));
   return Status;
+}
+
+EFI_STATUS
+KeyMasterSendMilestone (VOID)
+{
+  EFI_STATUS Status = EFI_SUCCESS;
+  KMGetVersionReq MilestoneReq = {0};
+  KMSetRotRsp MilestoneRsp = {0};
+
+  MilestoneReq.CmdId = KEYMASTER_MILESTONE_CALL;
+
+#ifndef AUTO_VIRT_ABL
+  GUARD (KeyMasterStartApp (&Handle));
+  Status = Handle.QseeComProtocol->QseecomSendCmd (
+      Handle.QseeComProtocol, Handle.AppId, (UINT8 *)&MilestoneReq,
+      sizeof (MilestoneReq), (UINT8 *)&MilestoneRsp, sizeof (MilestoneRsp));
+#else
+  size_t RspLenOut = 0;
+  GUARD (KeyMasterStartApp ());
+  Status = IKMHal_sendCmd (AppObj, (CONST VOID *)&MilestoneReq,
+                           sizeof (MilestoneReq), (VOID *)&MilestoneRsp,
+                           sizeof (MilestoneRsp), &RspLenOut);
+#endif
+
+  if (Status != EFI_SUCCESS || MilestoneRsp.Status != 0) {
+    DEBUG ((EFI_D_ERROR,
+            "KeyMasterSendMilestone: err Status: %r, response status: %d\n",
+            Status, MilestoneRsp.Status));
+    return EFI_LOAD_ERROR;
+  }
+
+  DEBUG ((EFI_D_INFO, "KeyMasterSendMilestone success (no fuse)\n"));
+  return EFI_SUCCESS;
 }
 
 #ifndef AUTO_VIRT_ABL
@@ -755,12 +769,12 @@ KeyMasterGetFRSAndUDS (BccParams_t *bcc_params)
   KMGetFRSUDSReq FRSUDSReq = {0};
   KMGetFRSUDSRsp FRSUDSRsp = {0};
   DeviceInfo *Devinfo = NULL;
+  DeviceInfo *CachedDevInfo = NULL;
+  BOOLEAN ReadViaVb = TRUE;
+  BOOLEAN NeedWrite = FALSE;
 
-  if (bcc_params == NULL ||
-      bcc_params->FRS == NULL ||
-      bcc_params->UDS == NULL) {
-    DEBUG ((EFI_D_ERROR, "KeyMasterGetFRSAndUDS: Parameter received"
-                         "is NULL"));
+  if (bcc_params == NULL) {
+    DEBUG ((EFI_D_ERROR, "KeyMasterGetFRSAndUDS: Parameter received is NULL\n"));
     Status = EFI_INVALID_PARAMETER;
     goto out;
   }
@@ -768,30 +782,37 @@ KeyMasterGetFRSAndUDS (BccParams_t *bcc_params)
   Devinfo = AllocateZeroPool (sizeof (DeviceInfo));
   if (Devinfo == NULL) {
     DEBUG ((EFI_D_ERROR, "Failed to allocate zero pool for device info.\n"));
+    Status = EFI_OUT_OF_RESOURCES;
     goto out;
   }
 
   /* Load KeyMaster App */
 #ifndef AUTO_VIRT_ABL
-  GUARD (KeyMasterStartApp (&Handle));
+  GUARD_OUT (KeyMasterStartApp (&Handle));
 #else /*SMCI*/
-  GUARD (KeyMasterStartApp ());
+  GUARD_OUT (KeyMasterStartApp ());
 #endif
   FRSUDSReq.CmdId = KEYMINT_GENERATE_FRS_AND_UDS;
 
-  /* Read FDR Flag and FRS secret from DevInfo */
+  /* Read FDR Flag and FRS secret from DevInfo (read-only cache fallback on error) */
   Status =
       ReadWriteDeviceInfo (READ_CONFIG, (VOID *)Devinfo, sizeof (DeviceInfo));
   if (Status != EFI_SUCCESS) {
     DEBUG ((EFI_D_ERROR,
-            "KeyMasterGetFRSAndUDS: Unable to Read Device Info:"
-            " %r\n",
+            "KeyMasterGetFRSAndUDS: Unable to Read Device Info via "
+            "VBRwDeviceState (%r), using cached DevInfo\n",
             Status));
-    goto out;
+    ReadViaVb = FALSE;
+    GetDevInfo (&CachedDevInfo);
+    if (CachedDevInfo == NULL) {
+      goto out;
+    }
+    CopyMem (Devinfo, CachedDevInfo, sizeof (DeviceInfo));
+    Status = EFI_SUCCESS;
   }
 
   FRSUDSReq.FdrFlag = Devinfo->FdrFlag;
-  if (Devinfo->FrsSecLen != 0) {
+  if ((Devinfo->FrsSecLen > 0) && (Devinfo->FrsSecLen <= DICE_HIDDEN_SIZE)) {
     /* If any FRS secret is maintained in DevInfo,
      * copy it into request buffer.
      */
@@ -818,48 +839,65 @@ KeyMasterGetFRSAndUDS (BccParams_t *bcc_params)
     goto out;
   }
 
-  if (FRSUDSRsp.FrsLen != DICE_HIDDEN_SIZE &&
-      FRSUDSRsp.UdsLen != DICE_CDI_SIZE) {
+  if ((FRSUDSRsp.FrsLen != DICE_HIDDEN_SIZE) ||
+      (FRSUDSRsp.UdsLen != DICE_CDI_SIZE) ||
+      (FRSUDSRsp.FrsSecLen > DICE_HIDDEN_SIZE)) {
     DEBUG ((EFI_D_ERROR,
             "KeyMasterGetFRSAndUDS: Invalid Length Received:"
-            " FrsLen=%d UdsLen=%d\n",
-            FRSUDSRsp.FrsLen, FRSUDSRsp.UdsLen));
-    Status = EFI_LOAD_ERROR;
-    goto out;
-  }
-  if (!FRSUDSRsp.Frs &&
-      !FRSUDSRsp.Uds) {
-    DEBUG ((EFI_D_ERROR, "KeyMasterGetFRSAndUDS: Response not received\n"));
+            " FrsLen=%d UdsLen=%d FrsSecLen=%d\n",
+            FRSUDSRsp.FrsLen, FRSUDSRsp.UdsLen, FRSUDSRsp.FrsSecLen));
     Status = EFI_LOAD_ERROR;
     goto out;
   }
 
-  /* Reset the FDR flag in DevInfo */
+  /* Persist updated DevInfo only when FdrFlag or FrsSec actually changed. */
   if (Devinfo->FdrFlag == 1) {
     Devinfo->FdrFlag = 0;
+    NeedWrite = TRUE;
   }
 
-  /* Copy FRS secret on devinfo populated by Keymint in response.*/
-  Devinfo->FrsSecLen = FRSUDSRsp.FrsSecLen;
-  CopyMem (Devinfo->FrsSec, FRSUDSRsp.FrsSec, FRSUDSRsp.FrsSecLen);
+  if ((FRSUDSRsp.FrsSecLen > 0) &&
+      ((Devinfo->FrsSecLen != FRSUDSRsp.FrsSecLen) ||
+       (CompareMem (Devinfo->FrsSec, FRSUDSRsp.FrsSec,
+                    FRSUDSRsp.FrsSecLen) != 0))) {
+    ZeroMem (Devinfo->FrsSec, sizeof (Devinfo->FrsSec));
+    Devinfo->FrsSecLen = FRSUDSRsp.FrsSecLen;
+    CopyMem (Devinfo->FrsSec, FRSUDSRsp.FrsSec, FRSUDSRsp.FrsSecLen);
+    NeedWrite = TRUE;
+  }
 
-  /* Write in devinfo, only when secret is updated or FDR flag is set*/
-  Status =
-      ReadWriteDeviceInfo (WRITE_CONFIG, (VOID *)Devinfo, sizeof (DeviceInfo));
-  if (Status != EFI_SUCCESS) {
-    DEBUG ((EFI_D_ERROR,
-            "KeyMasterGetFRSAndUDS: Unable to Write in"
-            " Device Info: %r\n",
-            Status));
-    goto out;
+  if (NeedWrite && ReadViaVb) {
+    EFI_STATUS WriteStatus =
+        ReadWriteDeviceInfo (WRITE_CONFIG, (VOID *)Devinfo, sizeof (DeviceInfo));
+    if (WriteStatus != EFI_SUCCESS) {
+      DEBUG ((EFI_D_ERROR,
+              "KeyMasterGetFRSAndUDS: Unable to Write in"
+              " Device Info: %r (continuing)\n",
+              WriteStatus));
+    } else {
+      CachedDevInfo = NULL;
+      GetDevInfo (&CachedDevInfo);
+      if (CachedDevInfo != NULL) {
+        CachedDevInfo->FdrFlag = Devinfo->FdrFlag;
+        CachedDevInfo->FrsSecLen = Devinfo->FrsSecLen;
+        ZeroMem (CachedDevInfo->FrsSec, sizeof (CachedDevInfo->FrsSec));
+        if (Devinfo->FrsSecLen > 0) {
+          CopyMem (CachedDevInfo->FrsSec, Devinfo->FrsSec, Devinfo->FrsSecLen);
+        }
+      }
+    }
   }
 
   CopyMem (bcc_params->FRS, FRSUDSRsp.Frs, FRSUDSRsp.FrsLen);
   CopyMem (bcc_params->UDS, FRSUDSRsp.Uds, FRSUDSRsp.UdsLen);
+  Status = EFI_SUCCESS;
 
 out:
+  ZeroMem (&FRSUDSReq, sizeof (FRSUDSReq));
+  ZeroMem (&FRSUDSRsp, sizeof (FRSUDSRsp));
   if (Devinfo) {
-    avb_free (Devinfo);
+    ZeroMem (Devinfo, sizeof (DeviceInfo));
+    FreePool (Devinfo);
     Devinfo = NULL;
   }
   return Status;

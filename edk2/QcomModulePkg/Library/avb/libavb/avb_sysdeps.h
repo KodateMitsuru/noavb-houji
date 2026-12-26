@@ -40,8 +40,10 @@ extern "C" {
  */
 #include <Base.h>
 
-#define true ((BOOLEAN) (1 == 1))
-#define false ((BOOLEAN) (0 == 1))
+#undef true
+#undef false
+#define true   (1 == 1)
+#define false  (1 == 0)
 
 typedef BOOLEAN bool;
 typedef UINT8 uint8_t;

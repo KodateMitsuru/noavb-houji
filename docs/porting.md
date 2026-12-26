@@ -12,15 +12,11 @@ The repository is self-contained for UEFI/Stage2 building:
 
 ## Source layout after refactoring
 
-- `edk2/`: vendored CLO EDK2 + `QcomModulePkg` baseline.
-- `src_overlay/Platforms/HoujiPkg/`:
+- `edk2/`: vendored CLO EDK2 + `QcomModulePkg` (with `TrailingBoot.[ch]`, `HoujiOemRot.h`, `fdtcompat.h`, and all NoAVB/KeyMint/LKM-handoff changes directly in-tree; `NoAvbLkmBlob.h` is auto-generated into `build/clo_work/`).
+- `Platforms/HoujiPkg/`:
   - `HoujiNoSb.dsc`, `Houji.fdf`, `HoujiPkg.dec`, `HoujiPlatform.dsc.inc`
   - Custom drivers: `NoAvbClockStub`, `NoAvbSpmiLiteDxe`, `NoAvbUfsLiteDxe`
   - 27 in-use DXE binaries + 6 `RawFiles` (`BDS_Menu.cfg`, `SecParti.cfg`, `XBLCore.te`, `logo1.bmp`, `uefipil.cfg`, `uefiplat.cfg`)
-- `src_overlay/Platforms/QcomModulePkg/`:
-  - Pure project files (`TrailingBoot.[ch]`, `HoujiOemRot.h`, `fdtcompat.h`, auto-generated `NoAvbLkmBlob.h`).
-- `src_overlay/patches/`:
-  - 6 focused patches (`0001-edk2-clang-compat` through `0006-linuxloader-minimal`) applied to clean CLO `QcomModulePkg`.
 
 ## Build & pack
 
@@ -40,8 +36,8 @@ python3 tools/pack_noavb_boot.py \
 
 ```bash
 python3 tools/extract_uefi.py /path/to/uefi.img \
-  --out src_overlay/Platforms/HoujiPkg/Device/xiaomi-houji
+  --out Platforms/HoujiPkg/Device/xiaomi-houji
 
 python3 tools/avb_rot.py /path/to/vbmeta_system.img \
-  --header src_overlay/Platforms/QcomModulePkg/Library/avb/HoujiOemRot.h
+  --header edk2/QcomModulePkg/Library/avb/HoujiOemRot.h
 ```

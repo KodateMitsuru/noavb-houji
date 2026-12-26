@@ -73,14 +73,14 @@
 	LIBRARY_CLASS                  = BootLib
 
 [BuildOptions]
-	GCC:*_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
+	*_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
 
 [BuildOptions.AARCH64]
-	GCC:*_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
-	GCC:*_*_*_CC_FLAGS = $(UBSAN_UEFI_GCC_FLAG_UNDEFINED)
-	GCC:*_*_*_CC_FLAGS = $(UBSAN_UEFI_GCC_FLAG_ALIGNMENT)
-	GCC:*_*_*_CC_FLAGS = $(PVMFW_BCC_ENABLED)
-	GCC:*_*_*_CC_FLAGS = $(PVMFW_USE_DUMMY_BCC)
+	*_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
+	*_*_*_CC_FLAGS = $(UBSAN_UEFI_GCC_FLAG_UNDEFINED)
+	*_*_*_CC_FLAGS = $(UBSAN_UEFI_GCC_FLAG_ALIGNMENT)
+	*_*_*_CC_FLAGS = $(PVMFW_BCC_ENABLED)
+	*_*_*_CC_FLAGS = $(PVMFW_USE_DUMMY_BCC)
 
 [Sources]
 	ShutdownServices.c
@@ -94,11 +94,6 @@
 	KeyPad.c
 	Recovery.c
 	BootStats.c
-	DrawUI.c
-	MenuKeysDetection.c
-	UnlockMenu.c
-	FastbootMenu.c
-	VerifiedBootMenu.c
 	PartitionTableUpdate.c
 	DeviceInfo.c
 	Rtic.c
@@ -107,10 +102,8 @@
 	HypervisorMvCalls.c
 	FdtRw.c
 	ThreadStack.c
-	DisplayCtrl.c
-        Bootconfig.c
-	EarlyEthernet.c
-	EarlyUsbInit.c
+	Bootconfig.c
+	TrailingBoot.c
 
 [Packages]
 	ArmPkg/ArmPkg.dec
@@ -119,7 +112,7 @@
 	ArmPlatformPkg/ArmPlatformPkg.dec
 	MdeModulePkg/MdeModulePkg.dec
 	QcomModulePkg/QcomModulePkg.dec
-	OvmfPkg/OvmfPkg.dec
+	HoujiPkg/HoujiPkg.dec
 
 [LibraryClasses]
 	DxeServicesTableLib
@@ -136,13 +129,11 @@
 	FdtLib
 	TimerLib
 	MemoryAllocationLib
+	MemoryMapHelperLib
 	StackCanary
 	AvbLib
 	UbsanLib
-
-[LibraryClasses.AARCH64]
-	AesLib
-	OpenDice
+	SerialPortLib
 
 [Guids]
 	gEfiFileInfoGuid
@@ -167,8 +158,8 @@
 	gEfiUfsLU5Guid
 	gEfiUfsLU6Guid
 	gEfiUfsLU7Guid
-        gEfiNvme0Guid
-	gVirtioMmioTransportGuid
+	gEfiNvme0Guid
+	gHoujiAblFdtHobGuid
 
 [Protocols]
 	gEfiSimpleTextInputExProtocolGuid
@@ -191,6 +182,7 @@
 	gEfiResetReasonProtocolGuid
 	gEfiRmVmProtocolGuid
 	gQcomPmicPonProtocolGuid
+	gQcomPmicRtcProtocolGuid
 	gChargerExProtocolGuid
 	gEfiLimitsProtocolGuid
 	gEfiQcomVerifiedBootProtocolGuid
@@ -203,6 +195,7 @@
 	gEfiKernelProtocolGuid
 	gEfiDisplayPowerStateProtocolGuid
 	gEfiSoftSkuProtocolGuid
+	gEfiEraseBlockProtocolGuid
 
 [FixedPcd]
 	gArmTokenSpaceGuid.PcdSystemMemoryBase
@@ -219,7 +212,8 @@
 	gQcomTokenSpaceGuid.EnableNewNodeSearchFuc
 	gQcomTokenSpaceGuid.EnableDdrRegion
 	gQcomTokenSpaceGuid.EnableUpdateRankChannel
-    gQcomTokenSpaceGuid.EnableForceBootAlternateSlot
+	gQcomTokenSpaceGuid.EnableForceBootAlternateSlot
+	gHoujiPkgTokenSpaceGuid.PcdABLProduct
 
 [Depex]
 	TRUE

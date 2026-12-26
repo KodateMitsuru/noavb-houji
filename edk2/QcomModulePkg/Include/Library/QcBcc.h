@@ -18,7 +18,27 @@ typedef UINTN uintptr_t;
 typedef UINTN size_t;
 typedef BOOLEAN bool;
 
+#ifdef USE_DUMMY_BCC
+#define DICE_CDI_SIZE 32
+#define DICE_HASH_SIZE 64
+#define DICE_HIDDEN_SIZE 32
+
+typedef enum {
+  kDiceResultOk,
+  kDiceResultInvalidInput,
+  kDiceResultBufferTooSmall,
+  kDiceResultPlatformError,
+} DiceResult;
+
+typedef enum {
+  kDiceModeNotInitialized,
+  kDiceModeNormal,
+  kDiceModeDebug,
+  kDiceModeMaintenance,
+} DiceMode;
+#else
 #include <dice/dice.h>
+#endif
 /*
  * Size of BCC artifacts handed over from root (with Bcc) is:
  * CBOR tags + memory needed to encode "struct BCCArtifacts"

@@ -48,8 +48,12 @@ VOID StackGuardChkSetup (VOID)
   Status = RngIf->GetRNG (RngIf, &gEfiRNGAlgRawGuid, sizeof (UINTN),
                           (UINT8 *)&__stack_chk_guard);
   if (Status != EFI_SUCCESS) {
-    DEBUG ((EFI_D_ERROR,
-            "Error getting PRNG random number, using default canary: %r\n",
+    Status = RngIf->GetRNG (RngIf, NULL, sizeof (UINTN),
+                            (UINT8 *)&__stack_chk_guard);
+  }
+  if (Status != EFI_SUCCESS) {
+    DEBUG ((EFI_D_INFO,
+            "PRNG unavailable (%r), using default stack canary\n",
             Status));
     return;
   }

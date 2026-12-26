@@ -343,7 +343,7 @@ def extract_uefi(img: Path, out_dir: Path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("uefi_img")
-    ap.add_argument("--out", default="src_overlay/Platforms/HoujiPkg/Device/xiaomi-houji")
+    ap.add_argument("--out", default="Platforms/HoujiPkg/Device/xiaomi-houji")
     args = ap.parse_args()
     extract_uefi(Path(args.uefi_img), Path(args.out))
 

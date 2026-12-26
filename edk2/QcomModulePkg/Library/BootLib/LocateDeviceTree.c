@@ -100,6 +100,37 @@ BOOLEAN GetDtboNeeded (VOID)
 {
   return DtboNeed;
 }
+
+STATIC VOID *
+EnsureAlignedFdtCopy (
+  IN VOID       *RawDtb,
+  IN UINT32      DtbSize,
+  IN OUT VOID  **ScratchBuf,
+  IN OUT UINT32 *ScratchCap
+  )
+{
+  if (RawDtb == NULL || DtbSize < sizeof (struct fdt_header)) {
+    return NULL;
+  }
+  if (((UINTN)RawDtb & 7U) == 0) {
+    return RawDtb;
+  }
+  if (*ScratchBuf == NULL || *ScratchCap < DtbSize) {
+    UINT32 NewCap = (DtbSize + 0xFFFU) & ~0xFFFU;
+    if (*ScratchBuf != NULL) {
+      FreePool (*ScratchBuf);
+      *ScratchBuf = NULL;
+      *ScratchCap = 0;
+    }
+    *ScratchBuf = AllocatePool (NewCap);
+    if (*ScratchBuf == NULL) {
+      return NULL;
+    }
+    *ScratchCap = NewCap;
+  }
+  gBS->CopyMem (*ScratchBuf, RawDtb, DtbSize);
+  return *ScratchBuf;
+}
 /* Add function to allocate dt entry list, used for recording
  *  the entry which conform to platform_dt_absolute_match()
  */
@@ -460,6 +491,8 @@ DeviceTreeAppended (VOID *kernel,
   struct dt_entry_node *dt_entry_queue = NULL;
   struct dt_entry_node *dt_node_tmp1 = NULL;
   struct dt_entry_node *dt_node_tmp2 = NULL;
+  VOID *CurScratch = NULL;
+  UINT32 CurScratchCap = 0;
 
   /* Initialize the dtb entry node*/
   dt_entry_queue =
@@ -497,15 +530,35 @@ DeviceTreeAppended (VOID *kernel,
       break;
     dtb_size = fdt_totalsize (&dtb_hdr);
 
-    if (!DeviceTreeCompatible (dtb, dtb_size, dt_entry_queue)) {
-      DEBUG ((EFI_D_VERBOSE, "Error while DTB parse continue with next DTB\n"));
-      if (!GetRticDtb (dtb))
-        DEBUG ((EFI_D_VERBOSE,
-                "Error while DTB parsing RTIC prop continue with next DTB\n"));
+    {
+      VOID *AlignedDtb = EnsureAlignedFdtCopy (dtb, dtb_size,
+                                               &CurScratch, &CurScratchCap);
+      if (AlignedDtb == NULL) {
+        break;
+      }
+
+      if (!DeviceTreeCompatible (AlignedDtb, dtb_size, dt_entry_queue)) {
+        DEBUG ((EFI_D_VERBOSE, "Error while DTB parse continue with next DTB\n"));
+        if (!GetRticDtb (AlignedDtb))
+          DEBUG ((EFI_D_VERBOSE,
+                  "Error while DTB parsing RTIC prop continue with next DTB\n"));
+      } else if (AlignedDtb == CurScratch) {
+        list_for_every_entry (&dt_entry_queue->node, dt_node_tmp1, dt_node, node) {
+          if (dt_node_tmp1 != NULL &&
+              dt_node_tmp1->dt_entry_m != NULL &&
+              dt_node_tmp1->dt_entry_m->offset == (UINT64)CurScratch) {
+            dt_node_tmp1->dt_entry_m->offset = (UINT64)dtb;
+          }
+        }
+      }
     }
 
     /* goto the next device tree if any */
     dtb += dtb_size;
+  }
+  if (CurScratch != NULL) {
+    FreePool (CurScratch);
+    CurScratch = NULL;
   }
   best_match_dt_entry = platform_dt_match_best (dt_entry_queue);
   if (best_match_dt_entry) {
@@ -1082,6 +1135,10 @@ GetSocDtb (VOID *Kernel, UINT32 KernelSize, UINT32 DtbOffset, VOID *DtbLoadAddr)
   INT32 DtbCount = 0;
   DtInfo CurDtbInfo = {0};
   DtInfo BestDtbInfo = {0};
+  VOID *CurScratch = NULL;
+  UINT32 CurScratchCap = 0;
+  VOID *BestBuf = NULL;
+  UINT32 BestBufCap = 0;
   if (!DtbOffset) {
     DEBUG ((EFI_D_ERROR, "DTB offset is NULL\n"));
     return NULL;
@@ -1092,6 +1149,8 @@ GetSocDtb (VOID *Kernel, UINT32 KernelSize, UINT32 DtbOffset, VOID *DtbLoadAddr)
   }
   Dtb = Kernel + DtbOffset;
   while (((uintptr_t)Dtb + sizeof (struct fdt_header)) < (uintptr_t)KernelEnd) {
+    VOID *AlignedDtb;
+
     /* the DTB could be unaligned, so extract the header,
      * and operate on it separately */
     gBS->CopyMem (&DtbHdr, Dtb, sizeof (struct fdt_header));
@@ -1102,9 +1161,31 @@ GetSocDtb (VOID *Kernel, UINT32 KernelSize, UINT32 DtbOffset, VOID *DtbLoadAddr)
         ((uintptr_t)Dtb + DtbSize > (uintptr_t)KernelEnd))
       break;
 
-    CurDtbInfo.Dtb = Dtb;
+    AlignedDtb = EnsureAlignedFdtCopy (Dtb, DtbSize, &CurScratch, &CurScratchCap);
+    if (AlignedDtb == NULL) {
+      break;
+    }
+
+    CurDtbInfo.Dtb = AlignedDtb;
     if (ReadDtbFindMatch (&CurDtbInfo, &BestDtbInfo, SOC_MATCH)) {
         DtbIdx = DtbCount;
+        if (BestDtbInfo.Dtb == CurScratch) {
+          if (BestBuf == NULL || BestBufCap < DtbSize) {
+            UINT32 NewCap = (DtbSize + 0xFFFU) & ~0xFFFU;
+            if (BestBuf != NULL) {
+              FreePool (BestBuf);
+              BestBuf = NULL;
+              BestBufCap = 0;
+            }
+            BestBuf = AllocatePool (NewCap);
+            if (BestBuf == NULL) {
+              break;
+            }
+            BestBufCap = NewCap;
+          }
+          gBS->CopyMem (BestBuf, CurScratch, DtbSize);
+          BestDtbInfo.Dtb = BestBuf;
+        }
     }
 
     if (CurDtbInfo.DtMatchVal) {
@@ -1117,7 +1198,7 @@ GetSocDtb (VOID *Kernel, UINT32 KernelSize, UINT32 DtbOffset, VOID *DtbLoadAddr)
         }
       }
     } else {
-      if (!GetRticDtb (Dtb)) {
+      if (!GetRticDtb (AlignedDtb)) {
         DEBUG ((EFI_D_VERBOSE, "Error while DTB parsing"
                                " RTIC prop continue with next DTB\n"));
       }
@@ -1128,10 +1209,28 @@ GetSocDtb (VOID *Kernel, UINT32 KernelSize, UINT32 DtbOffset, VOID *DtbLoadAddr)
     DtbCount++;
   }
 
+  if (CurScratch != NULL) {
+    FreePool (CurScratch);
+    CurScratch = NULL;
+  }
+
   if (!BestDtbInfo.Dtb) {
+    if (BestBuf != NULL) {
+      FreePool (BestBuf);
+    }
     DEBUG ((EFI_D_ERROR, "No match found for Soc Dtb type\n"));
     return NULL;
   }
+
+  if (BestDtbInfo.Dtb != BestBuf && BestBuf != NULL) {
+    FreePool (BestBuf);
+  }
+
+  DEBUG ((EFI_D_WARN,
+          "GetSocDtb: selected DtbIdx=%d Dtb=0x%llx (aligned=%u)\n",
+          DtbIdx,
+          (UINT64)(UINTN)BestDtbInfo.Dtb,
+          (((UINTN)BestDtbInfo.Dtb & 7U) == 0) ? 1U : 0U));
 
   return BestDtbInfo.Dtb;
 }
@@ -1177,8 +1276,8 @@ GetOvrdDtb ( VOID **DtboImgBuffer)
      GetBlkIOHandles (BlkIOAttrib, &HandleFilter, HandleInfoList, &MaxHandles);
   if (Status != EFI_SUCCESS ||
        MaxHandles != 1) {
-    DEBUG ((EFI_D_ERROR,
-                "Override DTB: GetBlkIOHandles failed loading user_dtbo!\n"));
+    DEBUG ((EFI_D_INFO,
+                "Override DTB: user_dtbo not present, skipping\n"));
     Status = EFI_LOAD_ERROR;
     goto err;
   }
@@ -1385,6 +1484,10 @@ GetBoardDtb (BootInfo *Info, VOID *DtboImgBuffer)
   DtInfo CurDtbInfo = {0};
   DtInfo BestDtbInfo = {0};
   BOOLEAN FindBestDtb = FALSE;
+  VOID *CurScratch = NULL;
+  UINT32 CurScratchCap = 0;
+  VOID *BestBuf = NULL;
+  UINT32 BestBufCap = 0;
 
   if (!DtboImgBuffer) {
     DEBUG ((EFI_D_ERROR, "Dtbo Img buffer is NULL\n"));
@@ -1406,18 +1509,36 @@ GetBoardDtb (BootInfo *Info, VOID *DtboImgBuffer)
 
   DtboTableEntriesCount = fdt32_to_cpu (DtboTableHdr->DtEntryCount);
   for (DtboCount = 0; DtboCount < DtboTableEntriesCount; DtboCount++) {
+    struct fdt_header DtbHdr;
+    UINT32 DtbSize = 0;
+    VOID *AlignedDtb;
+
     if (CHECK_ADD64 ((UINT64)DtboImgBuffer,
                      fdt32_to_cpu (DtboTableEntry->DtOffset))) {
       DEBUG ((EFI_D_ERROR, "Integer overflow detected with Dtbo address\n"));
+      if (CurScratch != NULL) {
+        FreePool (CurScratch);
+      }
+      if (BestBuf != NULL) {
+        FreePool (BestBuf);
+      }
       return NULL;
     }
     BoardDtb = DtboImgBuffer + fdt32_to_cpu (DtboTableEntry->DtOffset);
-    if (fdt_check_header (BoardDtb) || fdt_check_header_ext (BoardDtb)) {
-      DEBUG ((EFI_D_ERROR, "No Valid Dtb\n"));
+    gBS->CopyMem (&DtbHdr, BoardDtb, sizeof (DtbHdr));
+    if (fdt_check_header ((const VOID *)&DtbHdr) != 0 ||
+        fdt_check_header_ext ((VOID *)&DtbHdr) != 0) {
+      DEBUG ((EFI_D_ERROR, "No Valid Dtb at index %u\n", DtboCount));
+      DtboTableEntry++;
+      continue;
+    }
+    DtbSize = fdt_totalsize ((const VOID *)&DtbHdr);
+    AlignedDtb = EnsureAlignedFdtCopy (BoardDtb, DtbSize, &CurScratch, &CurScratchCap);
+    if (AlignedDtb == NULL) {
       break;
     }
 
-    CurDtbInfo.Dtb = BoardDtb;
+    CurDtbInfo.Dtb = AlignedDtb;
     FindBestDtb = ReadDtbFindMatch (&CurDtbInfo, &BestDtbInfo, VARIANT_MATCH);
     DEBUG ((EFI_D_VERBOSE, "Dtbo count = %u LocalBoardDtMatch = %x"
                            "\n",
@@ -1425,15 +1546,50 @@ GetBoardDtb (BootInfo *Info, VOID *DtboImgBuffer)
 
     if (FindBestDtb) {
       DtboIdx = DtboCount;
+      if (BestDtbInfo.Dtb == CurScratch) {
+        if (BestBuf == NULL || BestBufCap < DtbSize) {
+          UINT32 NewCap = (DtbSize + 0xFFFU) & ~0xFFFU;
+          if (BestBuf != NULL) {
+            FreePool (BestBuf);
+            BestBuf = NULL;
+            BestBufCap = 0;
+          }
+          BestBuf = AllocatePool (NewCap);
+          if (BestBuf == NULL) {
+            break;
+          }
+          BestBufCap = NewCap;
+        }
+        gBS->CopyMem (BestBuf, CurScratch, DtbSize);
+        BestDtbInfo.Dtb = BestBuf;
+      }
     }
 
     DtboTableEntry++;
   }
 
+  if (CurScratch != NULL) {
+    FreePool (CurScratch);
+    CurScratch = NULL;
+  }
+
   if (!BestDtbInfo.Dtb) {
+    if (BestBuf != NULL) {
+      FreePool (BestBuf);
+    }
     DEBUG ((EFI_D_ERROR, "Unable to find the Board Dtb\n"));
     return NULL;
   }
+
+  if (BestDtbInfo.Dtb != BestBuf && BestBuf != NULL) {
+    FreePool (BestBuf);
+  }
+
+  DEBUG ((EFI_D_WARN,
+          "GetBoardDtb: selected DtboIdx=%d BoardDtb=0x%llx (aligned=%u)\n",
+          DtboIdx,
+          (UINT64)(UINTN)BestDtbInfo.Dtb,
+          (((UINTN)BestDtbInfo.Dtb & 7U) == 0) ? 1U : 0U));
 
   return BestDtbInfo.Dtb;
 }

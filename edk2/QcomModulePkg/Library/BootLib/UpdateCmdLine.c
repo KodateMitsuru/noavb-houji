@@ -65,6 +65,7 @@
 
 #include <Library/BaseLib.h>
 #include <Library/BootLinux.h>
+#include <Library/FastbootMenu.h>
 #include <Library/PartitionTableUpdate.h>
 #include <Library/PrintLib.h>
 #include <Library/FdtRw.h>
@@ -107,6 +108,7 @@ STATIC CONST CHAR8 *DynamicBootDeviceCmdLine =
 STATIC CONST CHAR8 *BootDeviceCmdLine = " androidboot.bootdevice=";
 
 STATIC CONST CHAR8 *UsbSerialCmdLine = " androidboot.serialno=";
+
 STATIC CONST CHAR8 *AndroidBootMode = " androidboot.mode=";
 STATIC CONST CHAR8 *LogLevel = " quite";
 STATIC CONST CHAR8 *BatteryChgPause = " androidboot.mode=charger";
@@ -131,12 +133,6 @@ STATIC CHAR8 *RootCmdLine = " rootwait ro init=";
 STATIC CHAR8 *InitCmdline = INIT_BIN;
 STATIC CHAR8 *SkipRamFs = " skip_initramfs";
 
-STATIC CHAR8 IPv4AddrBufCmdLine[MAX_IP_ADDR_BUF];
-STATIC CHAR8 IPv6AddrBufCmdLine[MAX_IP_ADDR_BUF];
-STATIC CHAR8 MacEthAddrBufCmdLine[MAX_IP_ADDR_BUF];
-STATIC CHAR8 PhyAddrBufCmdLineCmdLine[MAX_IP_ADDR_BUF];
-STATIC CHAR8 IFaceAddrBufCmdLine[MAX_IP_ADDR_BUF];
-STATIC CHAR8 SpeedAddrBufCmdLine[MAX_IP_ADDR_BUF];
 STATIC CHAR8 *ResumeCmdLine = NULL;
 STATIC CHAR8 BootCpuCmdLine[BOOT_CPU_PARAM_LEN];
 
@@ -350,8 +346,10 @@ TargetBatterySocOk (UINT32 *BatteryVoltage)
       if (Status == EFI_UNSUPPORTED)
         return TRUE;
 
-      DEBUG ((EFI_D_ERROR, "Error getting the info of charger: %r\n", Status));
-      return FALSE;
+      DEBUG ((EFI_D_WARN,
+              "Warning: unable to read charger flash status (%r), bypassing check\n",
+              Status));
+      return TRUE;
     }
 
     *BatteryVoltage = FlashInfo.BattCurrVoltage;
@@ -388,7 +386,7 @@ STATIC VOID GetDisplayCmdline (VOID)
                              &gQcomTokenSpaceGuid, NULL, &DisplayCmdLineLen,
                              DisplayCmdLine);
   if (Status != EFI_SUCCESS) {
-    DEBUG ((EFI_D_ERROR, "Unable to get Panel Config, %r\n", Status));
+    DEBUG ((EFI_D_INFO, "Unable to get Panel Config, %r\n", Status));
   }
 }
 
@@ -400,7 +398,7 @@ STATIC VOID GetHwFenceCmdline (VOID)
                              &gQcomTokenSpaceGuid, NULL, &HwFenceCmdLineLen,
                              HwFenceCmdLine);
   if (Status != EFI_SUCCESS) {
-    DEBUG ((EFI_D_ERROR, "Unable to get hw fence Config, %r\n", Status));
+    DEBUG ((EFI_D_INFO, "Unable to get hw fence Config, %r\n", Status));
   }
 }
 
@@ -412,7 +410,7 @@ STATIC EFI_STATUS GetGpuCmdline (VOID)
                              &gQcomTokenSpaceGuid, NULL, &GpuCmdLineLen,
                              GpuCmdLine);
   if (Status != EFI_SUCCESS) {
-    DEBUG ((EFI_D_ERROR, "Unable to get GPU Preempt Config, %r\n", Status));
+    DEBUG ((EFI_D_INFO, "Unable to get GPU Preempt Config, %r\n", Status));
   }
 
   return Status;
@@ -854,8 +852,8 @@ UpdateCmdLineParams (UpdateCmdLineParamList *Param, CHAR8 **FinalCmdLine,
 
   if (Param->MultiSlotBoot &&
      !IsBootDevImage ()) {
-        UnicodeStrToAsciiStr (GetCurrentSlotSuffix ().Suffix,
-                              Param->SlotSuffixAscii);
+        UnicodeStrToAsciiStrS (GetCurrentSlotSuffix ().Suffix,
+                               Param->SlotSuffixAscii, MAX_SLOT_SUFFIX_SZ);
         if (IsLEVariant () &&
           !IsLVBootslotEnabled ()) {
           INT32 StrLen = 0;
@@ -953,26 +951,6 @@ UpdateCmdLineParams (UpdateCmdLineParamList *Param, CHAR8 **FinalCmdLine,
     AsciiStrCatS (Dst, MaxCmdLineLen, Src);
   } else if (Param->NoPasr != NULL) {
     Src = Param->NoPasr;
-    AsciiStrCatS (Dst, MaxCmdLineLen, Src);
-  }
-
-  if (EarlyEthEnabled ()) {
-    Src = Param->EarlyIPv4CmdLine;
-    AsciiStrCatS (Dst, MaxCmdLineLen, Src);
-    Src = Param->EarlyIPv6CmdLine;
-    AsciiStrCatS (Dst, MaxCmdLineLen, Src);
-    Src = Param->EarlyEthMacCmdLine;
-    AsciiStrCatS (Dst, MaxCmdLineLen, Src);
-    Src = Param->EarlyPhyAddrCmdLine;
-    AsciiStrCatS (Dst, MaxCmdLineLen, Src);
-    Src = Param->EarlyIFaceCmdLine;
-    AsciiStrCatS (Dst, MaxCmdLineLen, Src);
-    Src = Param->EarlySpeedCmdLine;
-    AsciiStrCatS (Dst, MaxCmdLineLen, Src);
-  }
-
-  if (EarlyUsbInitEnabled ()) {
-    Src = Param->UsbCompCmdLine;
     AsciiStrCatS (Dst, MaxCmdLineLen, Src);
   }
 
@@ -1260,6 +1238,7 @@ Update_PartialGoods_Bootconfig (UINT32 HeaderVersion,
   return EFI_SUCCESS;
 }
 #endif
+
 /*Update command line: appends boot information to the original commandline
  *that is taken from boot image header*/
 EFI_STATUS
@@ -1295,7 +1274,6 @@ UpdateCmdLine (BootParamlist *BootParamlistPtr,
   CHAR8 RootDevStr[BOOT_DEV_NAME_SIZE_MAX];
   CHAR8 MemOffAmt[MEM_OFF_SIZE];
   BOOLEAN BootConfigFlag = FALSE;
-  CHAR8 UsbCompositionCmdline[COMPOSITION_CMDLINE_LEN]= "\0";
 
   CONST CHAR8 *CmdLine = BootParamlistPtr->CmdLine;
   CHAR8 **FinalCmdLine = &BootParamlistPtr->FinalCmdLine;
@@ -1704,26 +1682,6 @@ UpdateCmdLine (BootParamlist *BootParamlistPtr,
     Param.SilentBootModeCmdLine = SilentBootNForCmdLine;
   }
 
-  if (EarlyEthEnabled ()) {
-    GetEarlyEthInfoFromPartition (IPv4AddrBufCmdLine,
-                                 IPv6AddrBufCmdLine,
-                                 MacEthAddrBufCmdLine,
-                                 PhyAddrBufCmdLineCmdLine,
-                                 IFaceAddrBufCmdLine,
-                                 SpeedAddrBufCmdLine);
-    CmdLineLen += AsciiStrLen (IPv4AddrBufCmdLine);
-    CmdLineLen += AsciiStrLen (IPv6AddrBufCmdLine);
-    CmdLineLen += AsciiStrLen (MacEthAddrBufCmdLine);
-    CmdLineLen += AsciiStrLen (PhyAddrBufCmdLineCmdLine);
-    CmdLineLen += AsciiStrLen (IFaceAddrBufCmdLine);
-    CmdLineLen += AsciiStrLen (SpeedAddrBufCmdLine);
-  }
-
-  if (EarlyUsbInitEnabled ()) {
-    GetEarlyUsbCmdlineParam (UsbCompositionCmdline);
-    CmdLineLen += AsciiStrLen (UsbCompositionCmdline);
-  }
-
   if (BootCpuSelectionEnabled ()) {
     AsciiSPrint (BootCpuCmdLine, sizeof (BootCpuCmdLine), " boot_cpu=%d",
                  BootCpuId);
@@ -1737,13 +1695,13 @@ UpdateCmdLine (BootParamlist *BootParamlistPtr,
     Param.BootCpuCmdLine = BootCpuCmdLine;
   }
 
-  /* 1 extra byte for NULL */
-  CmdLineLen += 1;
-
   if (IsHibernationEnabled ()) {
     CmdLineLen += GetResumeCmdLine (&ResumeCmdLine, 
                     (CHAR16 *)SWAP_PARTITION_NAME);
   }
+
+  /* 1 extra byte for NULL */
+  CmdLineLen += 1;
 
   Param.Recovery = Recovery;
   Param.MultiSlotBoot = MultiSlotBoot;
@@ -1781,19 +1739,6 @@ UpdateCmdLine (BootParamlist *BootParamlistPtr,
   Param.SystemdSlotEnv = SystemdSlotEnv;
   Param.ModemPathCmdLine = ModemPathStr;
 
-  if (EarlyEthEnabled ()) {
-    Param.EarlyIPv4CmdLine = IPv4AddrBufCmdLine;
-    Param.EarlyIPv6CmdLine = IPv6AddrBufCmdLine;
-    Param.EarlyEthMacCmdLine = MacEthAddrBufCmdLine;
-    Param.EarlyPhyAddrCmdLine = PhyAddrBufCmdLineCmdLine;
-    Param.EarlyIFaceCmdLine = IFaceAddrBufCmdLine;
-    Param.EarlySpeedCmdLine = SpeedAddrBufCmdLine;
-  }
-
-  if (EarlyUsbInitEnabled ()) {
-    Param.UsbCompCmdLine = UsbCompositionCmdline;
-  }
-
   if (IsHibernationEnabled ()) {
     Param.ResumeCmdLine = ResumeCmdLine;
   }
@@ -1819,6 +1764,41 @@ UpdateCmdLine (BootParamlist *BootParamlistPtr,
   }
 
   return EFI_SUCCESS;
+}
+
+EFI_STATUS
+BuildPartialGoodsBootConfig (
+  IN  UINT32  HeaderVersion,
+  OUT CHAR8 **FinalBootConfig,
+  OUT UINT32 *FinalBootConfigLen
+  )
+{
+  EFI_STATUS Status;
+  UINT32 CmdLineLen = 0;
+  UINT32 BootConfigLen = 0;
+
+  if (FinalBootConfig == NULL || FinalBootConfigLen == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+  *FinalBootConfig = NULL;
+  *FinalBootConfigLen = 0;
+
+  BootConfigListHead = (LIST_ENTRY *)AllocateZeroPool (sizeof (LIST_ENTRY));
+  if (BootConfigListHead == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+  InitializeListHead (BootConfigListHead);
+
+  Status = Update_PartialGoods_Bootconfig (HeaderVersion, &CmdLineLen, &BootConfigLen);
+  if (!EFI_ERROR (Status) && BootConfigLen > 0) {
+    Status = UpdateBootConfigParams (BootConfigListHead,
+                                     BootConfigLen,
+                                     FinalBootConfig,
+                                     FinalBootConfigLen);
+  }
+  ClearBootConfigList (BootConfigListHead);
+  BootConfigListHead = NULL;
+  return Status;
 }
 
 #ifdef SUPPORT_AB_BOOT_LXC

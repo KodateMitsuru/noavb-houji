@@ -42,13 +42,13 @@
 	LIBRARY_CLASS                  = AvbLib
 
 [BuildOptions]
-  GCC:*_*_*_CC_FLAGS = -DAVB_COMPILATION -DAVB_ENABLE_DEBUG
-  GCC:*_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
+  *_*_*_CC_FLAGS = -DAVB_COMPILATION -DAVB_ENABLE_DEBUG
+  *_*_*_CC_FLAGS = $(LLVM_ENABLE_SAFESTACK) $(LLVM_SAFESTACK_USE_PTR) $(LLVM_SAFESTACK_COLORING)
 
 [BuildOptions.AARCH64]
-  GCC:*_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
-  GCC:*_*_*_CC_FLAGS = $(PVMFW_BCC_ENABLED)
-  GCC:*_*_*_CC_FLAGS = $(PVMFW_USE_DUMMY_BCC)
+  *_*_*_CC_FLAGS = $(SDLLVM_COMPILE_ANALYZE) $(SDLLVM_ANALYZE_REPORT)
+  *_*_*_CC_FLAGS = $(PVMFW_BCC_ENABLED)
+  *_*_*_CC_FLAGS = $(PVMFW_USE_DUMMY_BCC)
 
 [Sources]
    libavb/avb_chain_partition_descriptor.c
@@ -63,6 +63,7 @@
    libavb/avb_property_descriptor.c
    libavb/avb_rsa.c
    libavb/avb_sha512.c
+   libavb/avb_sha256.c
    libavb/avb_slot_verify.c
    libavb/avb_sysdeps.c
    libavb/avb_util.c
@@ -72,8 +73,6 @@
    libavb/avb_load_verify_parallel.c
    VerifiedBoot.c
    KeymasterClient.c
-   Hash2Client.c
-   AvbPopulateBccParams.c
 
 [Packages]
 	ArmPkg/ArmPkg.dec
@@ -116,4 +115,3 @@
 
 [Depex]
 	TRUE
-

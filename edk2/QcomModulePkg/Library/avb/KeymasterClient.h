@@ -94,6 +94,9 @@ EFI_STATUS
 KeyMasterSetRotForLE (KMRotAndBootStateForLE *BootState);
 
 EFI_STATUS
+KeyMasterSendMilestone (VOID);
+
+EFI_STATUS
 SetVerifiedBootHash(CONST CHAR8 *Vbh, UINTN VbhSize);
 
 EFI_STATUS

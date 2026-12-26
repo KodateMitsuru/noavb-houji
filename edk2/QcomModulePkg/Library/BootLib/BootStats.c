@@ -74,6 +74,7 @@
 STATIC UINT64 SharedImemAddress;
 STATIC UINT64 MpmTimerBase;
 STATIC UINT64 BsImemAddress;
+STATIC BOOLEAN SharedImemMissing = FALSE;
 
 VOID
 BootStatsSetInitTimeStamp ()
@@ -82,12 +83,16 @@ BootStatsSetInitTimeStamp ()
 
   UINTN DataSize = sizeof (SharedImemAddress);
 
+  if (SharedImemMissing) {
+    return;
+  }
   if (!SharedImemAddress) {
     Status =
         gRT->GetVariable ((CHAR16 *)L"Shared_IMEM_Base", &gQcomTokenSpaceGuid,
                           NULL, &DataSize, &SharedImemAddress);
     if (Status != EFI_SUCCESS) {
-      DEBUG ((EFI_D_ERROR, "Failed to get Shared IMEM base, %r\n", Status));
+      SharedImemMissing = TRUE;
+      DEBUG ((EFI_D_INFO, "BootStats: Shared_IMEM_Base not present (%r), skipping\n", Status));
       return;
     }
   }
@@ -103,12 +108,16 @@ BootStatsSetTimeStamp (BS_ENTRY BootStatId)
 
   UINTN DataSize = sizeof (SharedImemAddress);
 
+  if (SharedImemMissing) {
+    return;
+  }
   if (!SharedImemAddress) {
     Status =
         gRT->GetVariable ((CHAR16 *)L"Shared_IMEM_Base", &gQcomTokenSpaceGuid,
                           NULL, &DataSize, &SharedImemAddress);
     if (Status != EFI_SUCCESS) {
-      DEBUG ((EFI_D_ERROR, "Failed to get Shared IMEM base, %r\n", Status));
+      SharedImemMissing = TRUE;
+      DEBUG ((EFI_D_INFO, "BootStats: Shared_IMEM_Base not present (%r), skipping\n", Status));
       return;
     }
   }

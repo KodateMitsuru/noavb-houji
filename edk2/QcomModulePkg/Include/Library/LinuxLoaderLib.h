@@ -262,4 +262,15 @@ STATIC inline CHAR8* GetAudioFw (VOID)
 }
 #endif
 
+EFI_STATUS
+FlushMuRingLogToLogFs (IN CONST CHAR8 *StageTag OPTIONAL);
+
+EFI_STATUS
+FlushPrevLogsToLogFs (VOID);
+
+EFI_PHYSICAL_ADDRESS
+GetLiveMuRingLogAddress (VOID);
+
+VOID
+SealLiveMuRingLogAt (IN EFI_PHYSICAL_ADDRESS LiveRingAddr);
 #endif
