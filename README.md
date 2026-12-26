@@ -82,5 +82,6 @@ python3 tools/pack_noavb_boot.py \
 - Project-owned code is released under **GPL-3.0-or-later** (see `LICENSE`).
 - Vendored `edk2/` (CLO/AOSP EDK2 and `QcomModulePkg`) and `tools/mkbootimg.py`
   retain their original BSD/Apache-2.0 licenses.
-- Original two-stage NO_AVB / trailing-boot architecture.
+- **[pabl-fb (post-abl-fastboot)](https://github.com/WASDDestroy/post-abl-fastboot)**
+  for early Qualcomm Stage 2 UEFI bring-up inspiration and reference.
 - CLO `QcomModulePkg` and Tianocore EDK2 for the UEFI/ABL baseline.
