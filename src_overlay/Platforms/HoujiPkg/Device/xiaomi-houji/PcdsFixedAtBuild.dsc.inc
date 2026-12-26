@@ -7,7 +7,7 @@
   gAndromedaPkgTokenSpaceGuid.PcdCpuVectorBaseAddress|0xA7600000
   gEmbeddedTokenSpaceGuid.PcdPrePiStackBase|0xA760D000
 
-  # QEMU sm8650 GICv3 memory map (matches TE config / stock layout)
+  # SM8650 GICv3 memory map (matches TE config / stock layout)
   gArmTokenSpaceGuid.PcdGicDistributorBase|0x17100000
   gArmTokenSpaceGuid.PcdGicRedistributorsBase|0x17180000
   gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x17140000
