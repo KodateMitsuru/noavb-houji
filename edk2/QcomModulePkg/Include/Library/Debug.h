@@ -51,9 +51,9 @@ extern BOOLEAN TargetBuildVariantUser (VOID);
       if (DebugPrintEnabled ()) {                               \
         if (!TargetBuildVariantUser ()) {                       \
           UINT32 PrintLevel = GET_PRINT_LEVEL (Expression);        \
-          _DEBUG ((PrintLevel, "[%lu]", GetTimerCountms ()));  \
+          _DEBUGLIB_DEBUG ((PrintLevel, "[%lu]", GetTimerCountms ()));  \
         }                                                       \
-        _DEBUG (Expression);                                    \
+        _DEBUGLIB_DEBUG (Expression);                                    \
       }                                                         \
     } while (FALSE)
 #else

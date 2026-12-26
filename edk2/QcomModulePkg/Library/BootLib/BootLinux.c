@@ -4744,7 +4744,6 @@ BootLinux (BootInfo *Info)
       UINTN  RamdiskFlushSize = (UINTN)(BootParamlistPtr.TotalRamdiskSize ?
                                         BootParamlistPtr.TotalRamdiskSize : RamdiskSizeActual);
 
-      ArmDisableBranchPrediction ();
       ArmDisableInterrupts ();
       ArmDisableAsynchronousAbort ();
 

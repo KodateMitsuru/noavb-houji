@@ -43,7 +43,7 @@ GKI `6.1.157-android14-11-g14047afecd8b-ab16012876`).
 | Path | Purpose |
 | --- | --- |
 | `Platforms/HoujiPkg/` | Device package (`HoujiNoSb.dsc`, `Houji.fdf`), 3 custom DXEs (`NoAvbClockStub`, `NoAvbSpmiLiteDxe`, `NoAvbUfsLiteDxe`), and in-use DXE/RawFiles |
-| `edk2/` | Vendored CLO/AOSP EDK2 (`KERNEL.PLATFORM.4.0.r1-15000-kernel.0`) + `QcomModulePkg` with NoAVB / trailing-boot / KeyMint / LKM-handoff changes directly applied |
+| `edk2/` | Vendored Tianocore `edk2-stable202611` core (`CLANGDWARF`) + CLO `QcomModulePkg` (`KERNEL.PLATFORM.4.0.r1-15000-kernel.0`) with NoAVB / trailing-boot / KeyMint / LKM-handoff changes in-tree |
 | `kernel/` | Standalone LKM (`noavb_houji_ota.ko`) for LUN4/boot/abl virtualization and OTA protection |
 | `scripts/build_houji.sh` | Self-contained CLO-only build: builds `noavb_houji_ota.ko`, embeds blob into work tree, builds `uefi_houji_nosb_v4.img` |
 | `scripts/build_kernel_module.sh` | Builds LKM against `/opt/ddk` `android14-6.1` |

@@ -25,7 +25,9 @@
 
 #include <ProcessorBind.h>
 
+#ifndef offsetof
 #define offsetof(type, member) __builtin_offsetof(type, member)
+#endif
 
 #define containerof(ptr, type, member)                                         \
   ((type *)((CHAR8 *)(ptr)-offsetof (type, member)))

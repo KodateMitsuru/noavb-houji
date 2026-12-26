@@ -6,17 +6,7 @@
 #ifndef __BCC_H__
 #define __BCC_H__
 
-typedef INT8 int8_t;
-typedef INT16 int16_t;
-typedef INT32 int32_t;
-typedef INT64 int64_t;
-typedef UINT8 uint8_t;
-typedef UINT16 uint16_t;
-typedef UINT32 uint32_t;
-typedef UINT64 uint64_t;
-typedef UINTN uintptr_t;
-typedef UINTN size_t;
-typedef BOOLEAN bool;
+#include <Base.h>
 
 #ifdef USE_DUMMY_BCC
 #define DICE_CDI_SIZE 32
@@ -130,8 +120,8 @@ typedef struct BccParams
   *
   */
 DiceResult GetBccArtifacts (UINT8   *FinalEncodedBccArtifacts,
-                           size_t   BccArtifactsBufferSize,
-                           size_t  *BccArtifactsValidSize
+                           UINTN    BccArtifactsBufferSize,
+                           UINTN   *BccArtifactsValidSize
 #ifndef USE_DUMMY_BCC
                            , BccParams_t BccParamsRecvdFromAVB
 #endif

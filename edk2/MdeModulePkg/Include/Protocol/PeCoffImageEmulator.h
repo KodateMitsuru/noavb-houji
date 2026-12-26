@@ -1,18 +1,10 @@
 /** @file
   Copyright (c) 2019, Linaro, Ltd. All rights reserved.<BR>
-
-  This program and the accompanying materials are licensed and made available
-  under the terms and conditions of the BSD License which accompanies this
-  distribution.  The full text of the license may be found at
-  http://opensource.org/licenses/bsd-license.php
-
-  THE PROGRAM IS DISTRIBUTED UNDER THE BSD LICENSE ON AN "AS IS" BASIS,
-  WITHOUT WARRANTIES OR REPRESENTATIONS OF ANY KIND, EITHER EXPRESS OR IMPLIED.
+  SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef _PECOFF_IMAGE_EMULATOR_PROTOCOL_GUID_H_
-#define _PECOFF_IMAGE_EMULATOR_PROTOCOL_GUID_H_
+#pragma once
 
 #define EDKII_PECOFF_IMAGE_EMULATOR_PROTOCOL_GUID \
   { 0x96F46153, 0x97A7, 0x4793, { 0xAC, 0xC1, 0xFA, 0x19, 0xBF, 0x78, 0xEA, 0x97 } }
@@ -34,7 +26,7 @@ typedef struct _EDKII_PECOFF_IMAGE_EMULATOR_PROTOCOL EDKII_PECOFF_IMAGE_EMULATOR
 **/
 typedef
 BOOLEAN
-(EFIAPI *EDKII_PECOFF_IMAGE_EMULATOR_IS_IMAGE_SUPPORTED) (
+(EFIAPI *EDKII_PECOFF_IMAGE_EMULATOR_IS_IMAGE_SUPPORTED)(
   IN  EDKII_PECOFF_IMAGE_EMULATOR_PROTOCOL    *This,
   IN  UINT16                                  ImageType,
   IN  EFI_DEVICE_PATH_PROTOCOL                *DevicePath   OPTIONAL
@@ -64,7 +56,7 @@ BOOLEAN
 **/
 typedef
 EFI_STATUS
-(EFIAPI *EDKII_PECOFF_IMAGE_EMULATOR_REGISTER_IMAGE) (
+(EFIAPI *EDKII_PECOFF_IMAGE_EMULATOR_REGISTER_IMAGE)(
   IN      EDKII_PECOFF_IMAGE_EMULATOR_PROTOCOL    *This,
   IN      EFI_PHYSICAL_ADDRESS                    ImageBase,
   IN      UINT64                                  ImageSize,
@@ -84,12 +76,12 @@ EFI_STATUS
 **/
 typedef
 EFI_STATUS
-(EFIAPI *EDKII_PECOFF_IMAGE_EMULATOR_UNREGISTER_IMAGE) (
+(EFIAPI *EDKII_PECOFF_IMAGE_EMULATOR_UNREGISTER_IMAGE)(
   IN  EDKII_PECOFF_IMAGE_EMULATOR_PROTOCOL    *This,
   IN  EFI_PHYSICAL_ADDRESS                    ImageBase
   );
 
-#define EDKII_PECOFF_IMAGE_EMULATOR_VERSION         0x1
+#define EDKII_PECOFF_IMAGE_EMULATOR_VERSION  0x1
 
 typedef struct _EDKII_PECOFF_IMAGE_EMULATOR_PROTOCOL {
   EDKII_PECOFF_IMAGE_EMULATOR_IS_IMAGE_SUPPORTED    IsImageSupported;
@@ -102,6 +94,4 @@ typedef struct _EDKII_PECOFF_IMAGE_EMULATOR_PROTOCOL {
   UINT16                                            MachineType;
 } EDKII_PECOFF_IMAGE_EMULATOR_PROTOCOL;
 
-extern EFI_GUID gEdkiiPeCoffImageEmulatorProtocolGuid;
-
-#endif
+extern EFI_GUID  gEdkiiPeCoffImageEmulatorProtocolGuid;

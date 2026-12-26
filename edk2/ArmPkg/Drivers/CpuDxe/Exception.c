@@ -1,7 +1,7 @@
 /** @file
 
   Copyright (c) 2008 - 2009, Apple Inc. All rights reserved.<BR>
-  Portions Copyright (c) 2011 - 2014, ARM Ltd. All rights reserved.<BR>
+  Portions Copyright (c) 2011 - 2021, Arm Limited. All rights reserved.<BR>
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 
@@ -11,41 +11,18 @@
 #include <Library/CpuExceptionHandlerLib.h>
 #include <Guid/VectorHandoffTable.h>
 
-BOOLEAN mIrqHandlerRegistered = FALSE;
+BOOLEAN  mIrqHandlerRegistered = FALSE;
 
 EFI_STATUS
 InitializeExceptions (
-  IN EFI_CPU_ARCH_PROTOCOL    *Cpu
-  ) {
-  EFI_STATUS                      Status;
-  EFI_VECTOR_HANDOFF_INFO         *VectorInfoList;
-  EFI_VECTOR_HANDOFF_INFO         *VectorInfo;
-  BOOLEAN                         FiqEnabled;
-
-  VectorInfo = (EFI_VECTOR_HANDOFF_INFO *)NULL;
-  Status = EfiGetSystemConfigurationTable(&gEfiVectorHandoffTableGuid, (VOID **)&VectorInfoList);
-  if (Status == EFI_SUCCESS && VectorInfoList != NULL) {
-    VectorInfo = VectorInfoList;
-  }
-
-  //
-  // Mask IRQs/FIQs before taking over VBAR_EL1. Leave IRQs disabled here
-  // because the newly installed vector table has no IRQ handler registered
-  // until ArmGicDxe registers its handler and TimerDxe/TPL unmasks IRQs.
-  //
-  Cpu->DisableInterrupt (Cpu);
-
-  FiqEnabled = ArmGetFiqState ();
+  VOID
+  )
+{
+  ArmDisableInterrupts ();
   ArmDisableFiq ();
 
   // initialize the CpuExceptionHandlerLib so we take over the exception vector table from the DXE Core
-  InitializeCpuExceptionHandlers(VectorInfo);
-
-  Status = EFI_SUCCESS;
-
-  if (FiqEnabled) {
-    ArmEnableFiq ();
-  }
+  InitializeCpuExceptionHandlers (NULL);
 
   //
   // On a DEBUG build, unmask SErrors so they are delivered right away rather
@@ -54,9 +31,9 @@ InitializeExceptions (
   //
   DEBUG_CODE (
     ArmEnableAsynchronousAbort ();
-  );
+    );
 
-  return Status;
+  return EFI_SUCCESS;
 }
 
 /**
@@ -80,16 +57,18 @@ previously installed.
 
 **/
 EFI_STATUS
-RegisterInterruptHandler(
-  IN EFI_EXCEPTION_TYPE             InterruptType,
-  IN EFI_CPU_INTERRUPT_HANDLER      InterruptHandler
-  ) {
-  EFI_STATUS Status;
+RegisterInterruptHandler (
+  IN EFI_EXCEPTION_TYPE         InterruptType,
+  IN EFI_CPU_INTERRUPT_HANDLER  InterruptHandler
+  )
+{
+  EFI_STATUS  Status;
 
   // pass down to CpuExceptionHandlerLib
-  Status = (EFI_STATUS)RegisterCpuInterruptHandler(InterruptType, InterruptHandler);
-  if (!EFI_ERROR (Status) && (InterruptType == ARM_ARCH_EXCEPTION_IRQ)) {
+  Status = (EFI_STATUS)RegisterCpuInterruptHandler (InterruptType, InterruptHandler);
+  if (!EFI_ERROR (Status) && (InterruptType == EXCEPT_AARCH64_IRQ)) {
     mIrqHandlerRegistered = (InterruptHandler != NULL);
   }
+
   return Status;
 }

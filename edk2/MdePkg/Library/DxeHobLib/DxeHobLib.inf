@@ -34,7 +34,7 @@
 
 
 [LibraryClasses]
-  BaseMemoryLibOptDxe
+  BaseMemoryLib
   DebugLib
   UefiLib
 

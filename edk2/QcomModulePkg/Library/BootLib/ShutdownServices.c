@@ -241,7 +241,7 @@ EFI_STATUS PreparePlatformHardware (VOID)
 {
   volatile UINTN StackMarker = 0;
 
-  ArmDisableBranchPrediction ();
+  /* ArmDisableBranchPrediction() is a no-op on AArch64 */
 
   /* ArmDisableAllExceptions */
   ArmDisableInterrupts ();
@@ -286,7 +286,7 @@ EFI_STATUS PreparePlatformHardware (EFI_KERNEL_PROTOCOL *KernIntf,
     }
   }
 
-  ArmDisableBranchPrediction ();
+  /* ArmDisableBranchPrediction() is a no-op on AArch64 */
 
   /* ArmDisableAllExceptions */
   ArmDisableInterrupts ();

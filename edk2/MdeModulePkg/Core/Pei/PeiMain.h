@@ -1,16 +1,17 @@
 /** @file
   Definition of Pei Core Structures and Services
 
-Copyright (c) 2006 - 2019, Intel Corporation. All rights reserved.<BR>
+Copyright (c) 2006 - 2025, Intel Corporation. All rights reserved.<BR>
 SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef _PEI_MAIN_H_
-#define _PEI_MAIN_H_
+#pragma once
 
 #include <PiPei.h>
 #include <Ppi/DxeIpl.h>
+#include <Ppi/DelayedDispatch.h>
+#include <Ppi/EndOfPeiPhase.h>
 #include <Ppi/MemoryDiscovered.h>
 #include <Ppi/StatusCode.h>
 #include <Ppi/Reset.h>
@@ -26,6 +27,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <Ppi/TemporaryRamDone.h>
 #include <Ppi/SecHobData.h>
 #include <Ppi/PeiCoreFvLocation.h>
+#include <Ppi/MigrateTempRam.h>
 #include <Library/DebugLib.h>
 #include <Library/PeiCoreEntryPoint.h>
 #include <Library/BaseLib.h>
@@ -41,59 +43,65 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include <IndustryStandard/PeImage.h>
 #include <Library/PeiServicesTablePointerLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/TimerLib.h>
+#include <Library/SafeIntLib.h>
 #include <Guid/FirmwareFileSystem2.h>
 #include <Guid/FirmwareFileSystem3.h>
 #include <Guid/AprioriFileName.h>
+#include <Guid/MigratedFvInfo.h>
+#include <Guid/DelayedDispatch.h>
+#include <Guid/MemoryTypeInformation.h>
+#include <MemoryBin.h>
 
 ///
 /// It is an FFS type extension used for PeiFindFileEx. It indicates current
 /// FFS searching is for all PEIMs can be dispatched by PeiCore.
 ///
-#define PEI_CORE_INTERNAL_FFS_FILE_DISPATCH_TYPE   0xff
+#define PEI_CORE_INTERNAL_FFS_FILE_DISPATCH_TYPE  0xff
 
 ///
 /// Pei Core private data structures
 ///
 typedef union {
-  EFI_PEI_PPI_DESCRIPTOR      *Ppi;
-  EFI_PEI_NOTIFY_DESCRIPTOR   *Notify;
-  VOID                        *Raw;
+  EFI_PEI_PPI_DESCRIPTOR       *Ppi;
+  EFI_PEI_NOTIFY_DESCRIPTOR    *Notify;
+  VOID                         *Raw;
 } PEI_PPI_LIST_POINTERS;
 
 ///
 /// Number of PEI_PPI_LIST_POINTERS to grow by each time we run out of room
 ///
-#define PPI_GROWTH_STEP             64
-#define CALLBACK_NOTIFY_GROWTH_STEP 32
-#define DISPATCH_NOTIFY_GROWTH_STEP 8
+#define PPI_GROWTH_STEP              64
+#define CALLBACK_NOTIFY_GROWTH_STEP  32
+#define DISPATCH_NOTIFY_GROWTH_STEP  8
 
 typedef struct {
-  UINTN                 CurrentCount;
-  UINTN                 MaxCount;
-  UINTN                 LastDispatchedCount;
+  UINTN                    CurrentCount;
+  UINTN                    MaxCount;
+  UINTN                    LastDispatchedCount;
   ///
   /// MaxCount number of entries.
   ///
-  PEI_PPI_LIST_POINTERS *PpiPtrs;
+  PEI_PPI_LIST_POINTERS    *PpiPtrs;
 } PEI_PPI_LIST;
 
 typedef struct {
-  UINTN                 CurrentCount;
-  UINTN                 MaxCount;
+  UINTN                    CurrentCount;
+  UINTN                    MaxCount;
   ///
   /// MaxCount number of entries.
   ///
-  PEI_PPI_LIST_POINTERS *NotifyPtrs;
+  PEI_PPI_LIST_POINTERS    *NotifyPtrs;
 } PEI_CALLBACK_NOTIFY_LIST;
 
 typedef struct {
-  UINTN                 CurrentCount;
-  UINTN                 MaxCount;
-  UINTN                 LastDispatchedCount;
+  UINTN                    CurrentCount;
+  UINTN                    MaxCount;
+  UINTN                    LastDispatchedCount;
   ///
   /// MaxCount number of entries.
   ///
-  PEI_PPI_LIST_POINTERS *NotifyPtrs;
+  PEI_PPI_LIST_POINTERS    *NotifyPtrs;
 } PEI_DISPATCH_NOTIFY_LIST;
 
 ///
@@ -104,15 +112,15 @@ typedef struct {
   ///
   /// PPI List.
   ///
-  PEI_PPI_LIST              PpiList;
+  PEI_PPI_LIST                PpiList;
   ///
   /// Notify List at dispatch level.
   ///
-  PEI_CALLBACK_NOTIFY_LIST  CallbackNotifyList;
+  PEI_CALLBACK_NOTIFY_LIST    CallbackNotifyList;
   ///
   /// Notify List at callback level.
   ///
-  PEI_DISPATCH_NOTIFY_LIST  DispatchNotifyList;
+  PEI_DISPATCH_NOTIFY_LIST    DispatchNotifyList;
 } PEI_PPI_DATABASE;
 
 //
@@ -120,64 +128,63 @@ typedef struct {
 // Do not change these values as there is code doing math to change states.
 // Look for Private->Fv[FvCount].PeimState[PeimCount]++;
 //
-#define PEIM_STATE_NOT_DISPATCHED         0x00
-#define PEIM_STATE_DISPATCHED             0x01
-#define PEIM_STATE_REGISTER_FOR_SHADOW    0x02
-#define PEIM_STATE_DONE                   0x03
+#define PEIM_STATE_NOT_DISPATCHED       0x00
+#define PEIM_STATE_DISPATCHED           0x01
+#define PEIM_STATE_REGISTER_FOR_SHADOW  0x02
+#define PEIM_STATE_DONE                 0x03
 
 //
 // Number of FV instances to grow by each time we run out of room
 //
-#define FV_GROWTH_STEP 8
+#define FV_GROWTH_STEP  8
 
 typedef struct {
-  EFI_FIRMWARE_VOLUME_HEADER          *FvHeader;
-  EFI_PEI_FIRMWARE_VOLUME_PPI         *FvPpi;
-  EFI_PEI_FV_HANDLE                   FvHandle;
-  UINTN                               PeimCount;
+  EFI_FIRMWARE_VOLUME_HEADER     *FvHeader;
+  EFI_PEI_FIRMWARE_VOLUME_PPI    *FvPpi;
+  EFI_PEI_FV_HANDLE              FvHandle;
+  UINTN                          PeimCount;
   //
   // Pointer to the buffer with the PeimCount number of Entries.
   //
-  UINT8                               *PeimState;
+  UINT8                          *PeimState;
   //
   // Pointer to the buffer with the PeimCount number of Entries.
   //
-  EFI_PEI_FILE_HANDLE                 *FvFileHandles;
-  BOOLEAN                             ScanFv;
-  UINT32                              AuthenticationStatus;
+  EFI_PEI_FILE_HANDLE            *FvFileHandles;
+  BOOLEAN                        ScanFv;
+  UINT32                         AuthenticationStatus;
 } PEI_CORE_FV_HANDLE;
 
 typedef struct {
-  EFI_GUID                            FvFormat;
-  VOID                                *FvInfo;
-  UINT32                              FvInfoSize;
-  UINT32                              AuthenticationStatus;
-  EFI_PEI_NOTIFY_DESCRIPTOR           NotifyDescriptor;
+  EFI_GUID                     FvFormat;
+  VOID                         *FvInfo;
+  UINT32                       FvInfoSize;
+  UINT32                       AuthenticationStatus;
+  EFI_PEI_NOTIFY_DESCRIPTOR    NotifyDescriptor;
 } PEI_CORE_UNKNOW_FORMAT_FV_INFO;
 
-#define CACHE_SETION_MAX_NUMBER       0x10
+#define CACHE_SETION_MAX_NUMBER  0x10
 typedef struct {
-  EFI_COMMON_SECTION_HEADER*          Section[CACHE_SETION_MAX_NUMBER];
-  VOID*                               SectionData[CACHE_SETION_MAX_NUMBER];
-  UINTN                               SectionSize[CACHE_SETION_MAX_NUMBER];
-  UINT32                              AuthenticationStatus[CACHE_SETION_MAX_NUMBER];
-  UINTN                               AllSectionCount;
-  UINTN                               SectionIndex;
+  EFI_COMMON_SECTION_HEADER    *Section[CACHE_SETION_MAX_NUMBER];
+  VOID                         *SectionData[CACHE_SETION_MAX_NUMBER];
+  UINTN                        SectionSize[CACHE_SETION_MAX_NUMBER];
+  UINT32                       AuthenticationStatus[CACHE_SETION_MAX_NUMBER];
+  UINTN                        AllSectionCount;
+  UINTN                        SectionIndex;
 } CACHE_SECTION_DATA;
 
-#define HOLE_MAX_NUMBER       0x3
+#define HOLE_MAX_NUMBER  0x3
 typedef struct {
-  EFI_PHYSICAL_ADDRESS               Base;
-  UINTN                              Size;
-  UINTN                              Offset;
-  BOOLEAN                            OffsetPositive;
+  EFI_PHYSICAL_ADDRESS    Base;
+  UINTN                   Size;
+  UINTN                   Offset;
+  BOOLEAN                 OffsetPositive;
 } HOLE_MEMORY_DATA;
 
 ///
 /// Forward declaration for PEI_CORE_INSTANCE
 ///
-typedef struct _PEI_CORE_INSTANCE  PEI_CORE_INSTANCE;
-
+typedef struct _PEI_CORE_INSTANCE PEI_CORE_INSTANCE;
 
 /**
   Function Pointer type for PeiCore function.
@@ -203,83 +210,100 @@ EFI_STATUS
 //
 // Number of files to grow by each time we run out of room
 //
-#define TEMP_FILE_GROWTH_STEP 32
+#define TEMP_FILE_GROWTH_STEP  32
 
 #define PEI_CORE_HANDLE_SIGNATURE  SIGNATURE_32('P','e','i','C')
+
+//
+// Converts elapsed ticks of performance counter to time in microseconds.
+// This macro converts the elapsed ticks of running performance counter to
+// time value in unit of microseconds.
+//
+// NOTE: To support Delayed Dispatch functionality, the timer ticks are required
+//       to be:
+//       1. A 64bit register;
+//       2. Guaranteed to be monotonically increasing from 0;
+//       3. Not wrapped throughout the duration of a boot;
+//
+// The requirement above is set to avoid the timer overflow issue to keep the
+// Delayed Dispatch meet the PI specification with minimal change (instead of
+// implementing a control-yielding multi-threaded PEI core).
+//
+#define GET_TIME_IN_US()  ((UINT32)DivU64x32(GetTimeInNanoSecond(GetPerformanceCounter ()), 1000))
 
 ///
 /// Pei Core private data structure instance
 ///
 struct _PEI_CORE_INSTANCE {
-  UINTN                              Signature;
+  UINTN                             Signature;
 
   ///
   /// Point to ServiceTableShadow
   ///
-  EFI_PEI_SERVICES                   *Ps;
-  PEI_PPI_DATABASE                   PpiData;
+  EFI_PEI_SERVICES                  *Ps;
+  PEI_PPI_DATABASE                  PpiData;
 
   ///
   /// The count of FVs which contains FFS and could be dispatched by PeiCore.
   ///
-  UINTN                              FvCount;
+  UINTN                             FvCount;
 
   ///
   /// The max count of FVs which contains FFS and could be dispatched by PeiCore.
   ///
-  UINTN                              MaxFvCount;
+  UINTN                             MaxFvCount;
 
   ///
   /// Pointer to the buffer with the MaxFvCount number of entries.
   /// Each entry is for one FV which contains FFS and could be dispatched by PeiCore.
   ///
-  PEI_CORE_FV_HANDLE                 *Fv;
+  PEI_CORE_FV_HANDLE                *Fv;
 
   ///
   /// Pointer to the buffer with the MaxUnknownFvInfoCount number of entries.
   /// Each entry is for one FV which could not be dispatched by PeiCore.
   ///
-  PEI_CORE_UNKNOW_FORMAT_FV_INFO     *UnknownFvInfo;
-  UINTN                              MaxUnknownFvInfoCount;
-  UINTN                              UnknownFvInfoCount;
+  PEI_CORE_UNKNOW_FORMAT_FV_INFO    *UnknownFvInfo;
+  UINTN                             MaxUnknownFvInfoCount;
+  UINTN                             UnknownFvInfoCount;
 
   ///
   /// Pointer to the buffer FvFileHandlers in PEI_CORE_FV_HANDLE specified by CurrentPeimFvCount.
   ///
-  EFI_PEI_FILE_HANDLE                *CurrentFvFileHandles;
-  UINTN                              AprioriCount;
-  UINTN                              CurrentPeimFvCount;
-  UINTN                              CurrentPeimCount;
-  EFI_PEI_FILE_HANDLE                CurrentFileHandle;
-  BOOLEAN                            PeimNeedingDispatch;
-  BOOLEAN                            PeimDispatchOnThisPass;
-  BOOLEAN                            PeimDispatcherReenter;
-  EFI_PEI_HOB_POINTERS               HobList;
-  BOOLEAN                            SwitchStackSignal;
-  BOOLEAN                            PeiMemoryInstalled;
-  VOID                               *CpuIo;
-  EFI_PEI_SECURITY2_PPI              *PrivateSecurityPpi;
-  EFI_PEI_SERVICES                   ServiceTableShadow;
-  EFI_PEI_PPI_DESCRIPTOR             *XipLoadFile;
-  EFI_PHYSICAL_ADDRESS               PhysicalMemoryBegin;
-  UINT64                             PhysicalMemoryLength;
-  EFI_PHYSICAL_ADDRESS               FreePhysicalMemoryTop;
-  UINTN                              HeapOffset;
-  BOOLEAN                            HeapOffsetPositive;
-  UINTN                              StackOffset;
-  BOOLEAN                            StackOffsetPositive;
+  EFI_PEI_FILE_HANDLE               *CurrentFvFileHandles;
+  UINTN                             AprioriCount;
+  UINTN                             CurrentPeimFvCount;
+  UINTN                             CurrentPeimCount;
+  EFI_PEI_FILE_HANDLE               CurrentFileHandle;
+  BOOLEAN                           PeimNeedingDispatch;
+  BOOLEAN                           PeimDispatchOnThisPass;
+  BOOLEAN                           PeimDispatcherReenter;
+  EFI_PEI_HOB_POINTERS              HobList;
+  BOOLEAN                           SwitchStackSignal;
+  BOOLEAN                           PeiMemoryInstalled;
+  VOID                              *CpuIo;
+  EFI_PEI_SECURITY2_PPI             *PrivateSecurityPpi;
+  EFI_PEI_SERVICES                  ServiceTableShadow;
+  EFI_PEI_PPI_DESCRIPTOR            *XipLoadFile;
+  EFI_PHYSICAL_ADDRESS              PhysicalMemoryBegin;
+  UINT64                            PhysicalMemoryLength;
+  EFI_PHYSICAL_ADDRESS              FreePhysicalMemoryTop;
+  UINTN                             HeapOffset;
+  BOOLEAN                           HeapOffsetPositive;
+  UINTN                             StackOffset;
+  BOOLEAN                           StackOffsetPositive;
   //
   // Information for migrating memory pages allocated in pre-memory phase.
   //
-  HOLE_MEMORY_DATA                   MemoryPages;
-  PEICORE_FUNCTION_POINTER           ShadowedPeiCore;
-  CACHE_SECTION_DATA                 CacheSection;
+  HOLE_MEMORY_DATA                  MemoryPages;
+  PEICORE_FUNCTION_POINTER          ShadowedPeiCore;
+  CACHE_SECTION_DATA                CacheSection;
   //
   // For Loading modules at fixed address feature to cache the top address below which the
   // Runtime code, boot time code and PEI memory will be placed. Please note that the offset between this field
   // and Ps should not be changed since maybe user could get this top address by using the offset to Ps.
   //
-  EFI_PHYSICAL_ADDRESS               LoadModuleAtFixAddressTopAddress;
+  EFI_PHYSICAL_ADDRESS              LoadModuleAtFixAddressTopAddress;
   //
   // The field is define for Loading modules at fixed address feature to tracker the PEI code
   // memory range usage. It is a bit mapped array in which every bit indicates the corresponding memory page
@@ -307,6 +331,35 @@ struct _PEI_CORE_INSTANCE {
   // Those Memory Range will be migrated into physical memory.
   //
   HOLE_MEMORY_DATA                  HoleData[HOLE_MAX_NUMBER];
+
+  //
+  // Table of delayed dispatch requests
+  //
+  DELAYED_DISPATCH_TABLE            *DelayedDispatchTable;
+
+  //
+  // Whether memory bins are initialized and being used in PEI
+  //
+  BOOLEAN                           MemoryTypeInformationInitialized;
+
+  //
+  // Memory type information for all memory types. The array index is the memory type.
+  // This is used for the memory bin feature, if enabled, to track bin sizes.
+  //
+  EFI_MEMORY_TYPE_INFORMATION       *MemoryTypeInformation;
+
+  //
+  // Memory type statistics for all memory types. The array index is the memory type.
+  // This is used for the memory bin feature, if enabled, to track bin locations.
+  //
+  EFI_MEMORY_TYPE_STATISTICS        *MemoryTypeStatistics;
+
+  //
+  // FALSE initially while PEI uses Temporary Memory. TRUE once reusable pages
+  // have been represented by a free memory HOB after PeiFreePages() or padding-
+  // region creation; remains TRUE after the HOB is consumed.
+  //
+  BOOLEAN                           TemporaryMemoryPagesFreed;
 };
 
 ///
@@ -319,13 +372,13 @@ struct _PEI_CORE_INSTANCE {
 /// Union of temporarily used function pointers (to save stack space)
 ///
 typedef union {
-  PEICORE_FUNCTION_POINTER     PeiCore;
-  EFI_PEIM_ENTRY_POINT2        PeimEntry;
-  EFI_PEIM_NOTIFY_ENTRY_POINT  PeimNotifyEntry;
-  EFI_DXE_IPL_PPI              *DxeIpl;
-  EFI_PEI_PPI_DESCRIPTOR       *PpiDescriptor;
-  EFI_PEI_NOTIFY_DESCRIPTOR    *NotifyDescriptor;
-  VOID                         *Raw;
+  PEICORE_FUNCTION_POINTER       PeiCore;
+  EFI_PEIM_ENTRY_POINT2          PeimEntry;
+  EFI_PEIM_NOTIFY_ENTRY_POINT    PeimNotifyEntry;
+  EFI_DXE_IPL_PPI                *DxeIpl;
+  EFI_PEI_PPI_DESCRIPTOR         *PpiDescriptor;
+  EFI_PEI_NOTIFY_DESCRIPTOR      *NotifyDescriptor;
+  VOID                           *Raw;
 } PEI_CORE_TEMP_POINTERS;
 
 typedef struct {
@@ -337,6 +390,7 @@ typedef struct {
 //
 // PeiCore function
 //
+
 /**
 
   The entry routine to Pei Core, invoked by PeiMain during transition
@@ -359,9 +413,9 @@ typedef struct {
 VOID
 EFIAPI
 PeiCore (
-  IN CONST EFI_SEC_PEI_HAND_OFF        *SecCoreData,
-  IN CONST EFI_PEI_PPI_DESCRIPTOR      *PpiList,
-  IN VOID                              *Data
+  IN CONST EFI_SEC_PEI_HAND_OFF    *SecCoreData,
+  IN CONST EFI_PEI_PPI_DESCRIPTOR  *PpiList,
+  IN VOID                          *Data
   );
 
 //
@@ -390,8 +444,43 @@ PeiCore (
 **/
 BOOLEAN
 PeimDispatchReadiness (
-  IN EFI_PEI_SERVICES   **PeiServices,
-  IN VOID               *DependencyExpression
+  IN EFI_PEI_SERVICES  **PeiServices,
+  IN VOID              *DependencyExpression
+  );
+
+/**
+  Migrate a PEIM from temporary RAM to permanent memory.
+
+  @param PeimFileHandle       Pointer to the FFS file header of the image.
+  @param MigratedFileHandle   Pointer to the FFS file header of the migrated image.
+
+  @retval EFI_SUCCESS         Sucessfully migrated the PEIM to permanent memory.
+
+**/
+EFI_STATUS
+EFIAPI
+MigratePeim (
+  IN  EFI_PEI_FILE_HANDLE  FileHandle,
+  IN  EFI_PEI_FILE_HANDLE  MigratedFileHandle
+  );
+
+/**
+  Migrate FVs out of temporary RAM before the cache is flushed.
+
+  @param Private         PeiCore's private data structure
+  @param SecCoreData     Points to a data structure containing information about the PEI core's operating
+                         environment, such as the size and location of temporary RAM, the stack location and
+                         the BFV location.
+
+  @retval EFI_SUCCESS           Successfully migrated installed FVs from temporary RAM to permanent memory.
+  @retval EFI_OUT_OF_RESOURCES  Insufficient memory exists to allocate needed pages.
+
+**/
+EFI_STATUS
+EFIAPI
+EvacuateTempRam (
+  IN PEI_CORE_INSTANCE           *Private,
+  IN CONST EFI_SEC_PEI_HAND_OFF  *SecCoreData
   );
 
 /**
@@ -419,9 +508,9 @@ PeiDispatcher (
 **/
 VOID
 InitializeDispatcherData (
-  IN PEI_CORE_INSTANCE            *PrivateData,
-  IN PEI_CORE_INSTANCE            *OldCoreData,
-  IN CONST EFI_SEC_PEI_HAND_OFF   *SecCoreData
+  IN PEI_CORE_INSTANCE           *PrivateData,
+  IN PEI_CORE_INSTANCE           *OldCoreData,
+  IN CONST EFI_SEC_PEI_HAND_OFF  *SecCoreData
   );
 
 /**
@@ -439,14 +528,15 @@ InitializeDispatcherData (
 **/
 BOOLEAN
 DepexSatisfied (
-  IN PEI_CORE_INSTANCE          *Private,
-  IN EFI_PEI_FILE_HANDLE        FileHandle,
-  IN UINTN                      PeimCount
+  IN PEI_CORE_INSTANCE    *Private,
+  IN EFI_PEI_FILE_HANDLE  FileHandle,
+  IN UINTN                PeimCount
   );
 
 //
 // PPI support functions
 //
+
 /**
 
   Initialize PPI services.
@@ -458,8 +548,8 @@ DepexSatisfied (
 **/
 VOID
 InitializePpiServices (
-  IN PEI_CORE_INSTANCE   *PrivateData,
-  IN PEI_CORE_INSTANCE   *OldCoreData
+  IN PEI_CORE_INSTANCE  *PrivateData,
+  IN PEI_CORE_INSTANCE  *OldCoreData
   );
 
 /**
@@ -475,6 +565,50 @@ VOID
 ConvertPpiPointers (
   IN CONST EFI_SEC_PEI_HAND_OFF  *SecCoreData,
   IN PEI_CORE_INSTANCE           *PrivateData
+  );
+
+/**
+
+  Migrate Notify Pointers inside an FV from temporary memory to permanent memory.
+
+  @param PrivateData      Pointer to PeiCore's private data structure.
+  @param OrgFvHandle      Address of FV Handle in temporary memory.
+  @param FvHandle         Address of FV Handle in permanent memory.
+  @param FvSize           Size of the FV.
+
+**/
+VOID
+ConvertPpiPointersFv (
+  IN  PEI_CORE_INSTANCE  *PrivateData,
+  IN  UINTN              OrgFvHandle,
+  IN  UINTN              FvHandle,
+  IN  UINTN              FvSize
+  );
+
+/**
+
+  Migrate PPI Pointers of PEI_CORE from temporary memory to permanent memory.
+
+  @param PrivateData      Pointer to PeiCore's private data structure.
+  @param CoreFvHandle     Address of PEI_CORE FV Handle in temporary memory.
+
+**/
+VOID
+ConvertPeiCorePpiPointers (
+  IN  PEI_CORE_INSTANCE   *PrivateData,
+  IN  PEI_CORE_FV_HANDLE  *CoreFvHandle
+  );
+
+/**
+
+  Dumps the PPI lists to debug output.
+
+  @param PrivateData     Points to PeiCore's private instance data.
+
+**/
+VOID
+DumpPpiList (
+  IN PEI_CORE_INSTANCE  *PrivateData
   );
 
 /**
@@ -592,11 +726,11 @@ ProcessDispatchNotifyList (
 VOID
 ProcessNotify (
   IN PEI_CORE_INSTANCE  *PrivateData,
-  IN UINTN               NotifyType,
-  IN INTN                InstallStartIndex,
-  IN INTN                InstallStopIndex,
-  IN INTN                NotifyStartIndex,
-  IN INTN                NotifyStopIndex
+  IN UINTN              NotifyType,
+  IN INTN               InstallStartIndex,
+  IN INTN               InstallStopIndex,
+  IN INTN               NotifyStartIndex,
+  IN INTN               NotifyStopIndex
   );
 
 /**
@@ -609,13 +743,14 @@ ProcessNotify (
 **/
 VOID
 ProcessPpiListFromSec (
-  IN CONST EFI_PEI_SERVICES         **PeiServices,
-  IN CONST EFI_PEI_PPI_DESCRIPTOR   *PpiList
+  IN CONST EFI_PEI_SERVICES        **PeiServices,
+  IN CONST EFI_PEI_PPI_DESCRIPTOR  *PpiList
   );
 
 //
 // Boot mode support functions
 //
+
 /**
   This service enables PEIMs to ascertain the present value of the boot mode.
 
@@ -647,12 +782,13 @@ EFI_STATUS
 EFIAPI
 PeiSetBootMode (
   IN CONST EFI_PEI_SERVICES  **PeiServices,
-  IN EFI_BOOT_MODE     BootMode
+  IN EFI_BOOT_MODE           BootMode
   );
 
 //
 // Security support functions
 //
+
 /**
 
   Initialize the security services.
@@ -664,8 +800,8 @@ PeiSetBootMode (
 **/
 VOID
 InitializeSecurityServices (
-  IN EFI_PEI_SERVICES  **PeiServices,
-  IN PEI_CORE_INSTANCE *OldCoreData
+  IN EFI_PEI_SERVICES   **PeiServices,
+  IN PEI_CORE_INSTANCE  *OldCoreData
   );
 
 /**
@@ -696,10 +832,10 @@ VerifyFv (
 **/
 EFI_STATUS
 VerifyPeim (
-  IN PEI_CORE_INSTANCE      *PrivateData,
-  IN EFI_PEI_FV_HANDLE      VolumeHandle,
-  IN EFI_PEI_FILE_HANDLE    FileHandle,
-  IN UINT32                 AuthenticationStatus
+  IN PEI_CORE_INSTANCE    *PrivateData,
+  IN EFI_PEI_FV_HANDLE    VolumeHandle,
+  IN EFI_PEI_FILE_HANDLE  FileHandle,
+  IN UINT32               AuthenticationStatus
   );
 
 /**
@@ -719,7 +855,7 @@ EFI_STATUS
 EFIAPI
 PeiGetHobList (
   IN CONST EFI_PEI_SERVICES  **PeiServices,
-  IN OUT VOID          **HobList
+  IN OUT VOID                **HobList
   );
 
 /**
@@ -740,9 +876,9 @@ EFI_STATUS
 EFIAPI
 PeiCreateHob (
   IN CONST EFI_PEI_SERVICES  **PeiServices,
-  IN UINT16            Type,
-  IN UINT16            Length,
-  IN OUT VOID          **Hob
+  IN UINT16                  Type,
+  IN UINT16                  Length,
+  IN OUT VOID                **Hob
   );
 
 /**
@@ -753,10 +889,8 @@ PeiCreateHob (
   @param MemoryBegin     - Start Memory Address.
   @param MemoryLength    - Length of Memory.
 
-  @return EFI_SUCCESS Always success to initialize HOB.
-
 **/
-EFI_STATUS
+VOID
 PeiCoreBuildHobHandoffInfoTable (
   IN EFI_BOOT_MODE         BootMode,
   IN EFI_PHYSICAL_ADDRESS  MemoryBegin,
@@ -775,14 +909,14 @@ PeiCoreBuildHobHandoffInfoTable (
 **/
 EFI_STATUS
 PeiInstallSecHobData (
-  IN CONST EFI_PEI_SERVICES     **PeiServices,
-  IN EFI_HOB_GENERIC_HEADER     *SecHobList
+  IN CONST EFI_PEI_SERVICES  **PeiServices,
+  IN EFI_HOB_GENERIC_HEADER  *SecHobList
   );
-
 
 //
 // FFS Fw Volume support functions
 //
+
 /**
   Searches for the next matching file in the firmware volume.
 
@@ -802,10 +936,41 @@ PeiInstallSecHobData (
 EFI_STATUS
 EFIAPI
 PeiFfsFindNextFile (
-  IN CONST EFI_PEI_SERVICES      **PeiServices,
-  IN UINT8                       SearchType,
-  IN EFI_PEI_FV_HANDLE           FvHandle,
-  IN OUT EFI_PEI_FILE_HANDLE     *FileHandle
+  IN CONST EFI_PEI_SERVICES   **PeiServices,
+  IN UINT8                    SearchType,
+  IN EFI_PEI_FV_HANDLE        FvHandle,
+  IN OUT EFI_PEI_FILE_HANDLE  *FileHandle
+  );
+
+/**
+  Go through the file to search SectionType section.
+  Search within encapsulation sections (compression and GUIDed) recursively,
+  until the match section is found.
+
+  @param PeiServices          An indirect pointer to the EFI_PEI_SERVICES table published by the PEI Foundation.
+  @param SectionType          Filter to find only section of this type.
+  @param SectionInstance      Pointer to the filter to find the specific instance of section.
+  @param Section              From where to search.
+  @param SectionSize          The file size to search.
+  @param OutputBuffer         A pointer to the discovered section, if successful.
+                              NULL if section not found.
+  @param AuthenticationStatus Updated upon return to point to the authentication status for this section.
+  @param IsFfs3Fv             Indicates the FV format.
+
+  @return EFI_NOT_FOUND       The match section is not found.
+  @return EFI_SUCCESS         The match section is found.
+
+**/
+EFI_STATUS
+ProcessSection (
+  IN CONST EFI_PEI_SERVICES     **PeiServices,
+  IN EFI_SECTION_TYPE           SectionType,
+  IN OUT UINTN                  *SectionInstance,
+  IN EFI_COMMON_SECTION_HEADER  *Section,
+  IN UINTN                      SectionSize,
+  OUT VOID                      **OutputBuffer,
+  OUT UINT32                    *AuthenticationStatus,
+  IN BOOLEAN                    IsFfs3Fv
   );
 
 /**
@@ -824,10 +989,10 @@ PeiFfsFindNextFile (
 EFI_STATUS
 EFIAPI
 PeiFfsFindSectionData (
-  IN CONST EFI_PEI_SERVICES    **PeiServices,
-  IN     EFI_SECTION_TYPE      SectionType,
-  IN     EFI_PEI_FILE_HANDLE   FileHandle,
-  OUT VOID                     **SectionData
+  IN CONST EFI_PEI_SERVICES   **PeiServices,
+  IN     EFI_SECTION_TYPE     SectionType,
+  IN     EFI_PEI_FILE_HANDLE  FileHandle,
+  OUT VOID                    **SectionData
   );
 
 /**
@@ -847,12 +1012,12 @@ PeiFfsFindSectionData (
 EFI_STATUS
 EFIAPI
 PeiFfsFindSectionData3 (
-  IN CONST EFI_PEI_SERVICES    **PeiServices,
-  IN     EFI_SECTION_TYPE      SectionType,
-  IN     UINTN                 SectionInstance,
-  IN     EFI_PEI_FILE_HANDLE   FileHandle,
-  OUT VOID                     **SectionData,
-  OUT UINT32                   *AuthenticationStatus
+  IN CONST EFI_PEI_SERVICES   **PeiServices,
+  IN     EFI_SECTION_TYPE     SectionType,
+  IN     UINTN                SectionInstance,
+  IN     EFI_PEI_FILE_HANDLE  FileHandle,
+  OUT VOID                    **SectionData,
+  OUT UINT32                  *AuthenticationStatus
   );
 
 /**
@@ -871,14 +1036,15 @@ PeiFfsFindSectionData3 (
 EFI_STATUS
 EFIAPI
 PeiFfsFindNextVolume (
-  IN CONST EFI_PEI_SERVICES          **PeiServices,
-  IN UINTN                           Instance,
-  IN OUT EFI_PEI_FV_HANDLE           *VolumeHandle
+  IN CONST EFI_PEI_SERVICES  **PeiServices,
+  IN UINTN                   Instance,
+  IN OUT EFI_PEI_FV_HANDLE   *VolumeHandle
   );
 
 //
 // Memory support functions
 //
+
 /**
 
   Initialize the memory services.
@@ -912,9 +1078,9 @@ InitializeMemoryServices (
 EFI_STATUS
 EFIAPI
 PeiInstallPeiMemory (
-  IN CONST EFI_PEI_SERVICES      **PeiServices,
-  IN EFI_PHYSICAL_ADDRESS  MemoryBegin,
-  IN UINT64                MemoryLength
+  IN CONST EFI_PEI_SERVICES  **PeiServices,
+  IN EFI_PHYSICAL_ADDRESS    MemoryBegin,
+  IN UINT64                  MemoryLength
   );
 
 /**
@@ -927,8 +1093,24 @@ PeiInstallPeiMemory (
 **/
 VOID
 MigrateMemoryPages (
-  IN PEI_CORE_INSTANCE      *Private,
-  IN BOOLEAN                TemporaryRamMigrated
+  IN PEI_CORE_INSTANCE  *Private,
+  IN BOOLEAN            TemporaryRamMigrated
+  );
+
+/**
+  Migrate the base address in firmware volume allocation HOBs
+  from temporary memory to PEI installed memory.
+
+  @param[in] PrivateData      Pointer to PeiCore's private data structure.
+  @param[in] OrgFvHandle      Address of FV Handle in temporary memory.
+  @param[in] FvHandle         Address of FV Handle in permanent memory.
+
+**/
+VOID
+ConvertFvHob (
+  IN PEI_CORE_INSTANCE  *PrivateData,
+  IN UINTN              OrgFvHandle,
+  IN UINTN              FvHandle
   );
 
 /**
@@ -940,7 +1122,7 @@ MigrateMemoryPages (
 **/
 VOID
 ConvertMemoryAllocationHobs (
-  IN PEI_CORE_INSTANCE          *PrivateData
+  IN PEI_CORE_INSTANCE  *PrivateData
   );
 
 /**
@@ -968,10 +1150,10 @@ ConvertMemoryAllocationHobs (
 EFI_STATUS
 EFIAPI
 PeiAllocatePages (
-  IN CONST EFI_PEI_SERVICES     **PeiServices,
-  IN       EFI_MEMORY_TYPE      MemoryType,
-  IN       UINTN                Pages,
-  OUT      EFI_PHYSICAL_ADDRESS *Memory
+  IN CONST EFI_PEI_SERVICES      **PeiServices,
+  IN       EFI_MEMORY_TYPE       MemoryType,
+  IN       UINTN                 Pages,
+  OUT      EFI_PHYSICAL_ADDRESS  *Memory
   );
 
 /**
@@ -990,9 +1172,9 @@ PeiAllocatePages (
 EFI_STATUS
 EFIAPI
 PeiFreePages (
-  IN CONST EFI_PEI_SERVICES     **PeiServices,
-  IN EFI_PHYSICAL_ADDRESS       Memory,
-  IN UINTN                      Pages
+  IN CONST EFI_PEI_SERVICES  **PeiServices,
+  IN EFI_PHYSICAL_ADDRESS    Memory,
+  IN UINTN                   Pages
   );
 
 /**
@@ -1012,9 +1194,9 @@ PeiFreePages (
 EFI_STATUS
 EFIAPI
 PeiAllocatePool (
-  IN CONST EFI_PEI_SERVICES           **PeiServices,
-  IN UINTN                      Size,
-  OUT VOID                      **Buffer
+  IN CONST EFI_PEI_SERVICES  **PeiServices,
+  IN UINTN                   Size,
+  OUT VOID                   **Buffer
   );
 
 /**
@@ -1035,11 +1217,11 @@ PeiAllocatePool (
 **/
 EFI_STATUS
 PeiLoadImage (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  EFI_PEI_FILE_HANDLE         FileHandle,
-  IN  UINT8                       PeimState,
-  OUT    EFI_PHYSICAL_ADDRESS     *EntryPoint,
-  OUT    UINT32                   *AuthenticationState
+  IN  CONST EFI_PEI_SERVICES   **PeiServices,
+  IN  EFI_PEI_FILE_HANDLE      FileHandle,
+  IN  UINT8                    PeimState,
+  OUT    EFI_PHYSICAL_ADDRESS  *EntryPoint,
+  OUT    UINT32                *AuthenticationState
   );
 
 /**
@@ -1061,12 +1243,12 @@ PeiLoadImage (
 EFI_STATUS
 EFIAPI
 PeiReportStatusCode (
-  IN CONST EFI_PEI_SERVICES         **PeiServices,
-  IN EFI_STATUS_CODE_TYPE     CodeType,
-  IN EFI_STATUS_CODE_VALUE    Value,
-  IN UINT32                   Instance,
-  IN CONST EFI_GUID                 *CallerId,
-  IN CONST EFI_STATUS_CODE_DATA     *Data OPTIONAL
+  IN CONST EFI_PEI_SERVICES      **PeiServices,
+  IN EFI_STATUS_CODE_TYPE        CodeType,
+  IN EFI_STATUS_CODE_VALUE       Value,
+  IN UINT32                      Instance,
+  IN CONST EFI_GUID              *CallerId,
+  IN CONST EFI_STATUS_CODE_DATA  *Data OPTIONAL
   );
 
 /**
@@ -1084,7 +1266,7 @@ PeiReportStatusCode (
 EFI_STATUS
 EFIAPI
 PeiResetSystem (
-  IN CONST EFI_PEI_SERVICES   **PeiServices
+  IN CONST EFI_PEI_SERVICES  **PeiServices
   );
 
 /**
@@ -1103,10 +1285,10 @@ PeiResetSystem (
 VOID
 EFIAPI
 PeiResetSystem2 (
-  IN EFI_RESET_TYPE     ResetType,
-  IN EFI_STATUS         ResetStatus,
-  IN UINTN              DataSize,
-  IN VOID               *ResetData OPTIONAL
+  IN EFI_RESET_TYPE  ResetType,
+  IN EFI_STATUS      ResetStatus,
+  IN UINTN           DataSize,
+  IN VOID            *ResetData OPTIONAL
   );
 
 /**
@@ -1120,8 +1302,8 @@ PeiResetSystem2 (
 **/
 VOID
 PeiInitializeFv (
-  IN  PEI_CORE_INSTANCE           *PrivateData,
-  IN CONST EFI_SEC_PEI_HAND_OFF   *SecCoreData
+  IN  PEI_CORE_INSTANCE          *PrivateData,
+  IN CONST EFI_SEC_PEI_HAND_OFF  *SecCoreData
   );
 
 /**
@@ -1137,9 +1319,9 @@ PeiInitializeFv (
 EFI_STATUS
 EFIAPI
 FirmwareVolumeInfoPpiNotifyCallback (
-  IN EFI_PEI_SERVICES              **PeiServices,
-  IN EFI_PEI_NOTIFY_DESCRIPTOR     *NotifyDescriptor,
-  IN VOID                          *Ppi
+  IN EFI_PEI_SERVICES           **PeiServices,
+  IN EFI_PEI_NOTIFY_DESCRIPTOR  *NotifyDescriptor,
+  IN VOID                       *Ppi
   );
 
 /**
@@ -1158,9 +1340,9 @@ FirmwareVolumeInfoPpiNotifyCallback (
 EFI_STATUS
 EFIAPI
 PeiFfsFindFileByName (
-  IN  CONST EFI_GUID        *FileName,
-  IN  EFI_PEI_FV_HANDLE     VolumeHandle,
-  OUT EFI_PEI_FILE_HANDLE   *FileHandle
+  IN  CONST EFI_GUID       *FileName,
+  IN  EFI_PEI_FV_HANDLE    VolumeHandle,
+  OUT EFI_PEI_FILE_HANDLE  *FileHandle
   );
 
 /**
@@ -1230,7 +1412,7 @@ PeiFfsGetVolumeInfo (
 EFI_STATUS
 EFIAPI
 PeiRegisterForShadow (
-  IN EFI_PEI_FILE_HANDLE       FileHandle
+  IN EFI_PEI_FILE_HANDLE  FileHandle
   );
 
 /**
@@ -1245,8 +1427,40 @@ PeiRegisterForShadow (
 **/
 VOID
 InitializeImageServices (
-  IN  PEI_CORE_INSTANCE   *PrivateData,
-  IN  PEI_CORE_INSTANCE   *OldCoreData
+  IN  PEI_CORE_INSTANCE  *PrivateData,
+  IN  PEI_CORE_INSTANCE  *OldCoreData
+  );
+
+/**
+  Loads and relocates a PE/COFF image in place.
+
+  @param Pe32Data         The base address of the PE/COFF file that is to be loaded and relocated
+  @param ImageAddress     The base address of the relocated PE/COFF image
+
+  @retval EFI_SUCCESS     The file was loaded and relocated
+  @retval Others          The file not be loaded and error occurred.
+
+**/
+EFI_STATUS
+LoadAndRelocatePeCoffImageInPlace (
+  IN  VOID  *Pe32Data,
+  IN  VOID  *ImageAddress
+  );
+
+/**
+  Find the PE32 Data for an FFS file.
+
+  @param FileHandle       Pointer to the FFS file header of the image.
+  @param Pe32Data         Pointer to a (VOID *) PE32 Data pointer.
+
+  @retval EFI_SUCCESS      Image is successfully loaded.
+  @retval EFI_NOT_FOUND    Fail to locate PE32 Data.
+
+**/
+EFI_STATUS
+PeiGetPe32Data (
+  IN     EFI_PEI_FILE_HANDLE  FileHandle,
+  OUT    VOID                 **Pe32Data
   );
 
 /**
@@ -1267,8 +1481,8 @@ EFIAPI
 PeiLoadImageLoadImageWrapper (
   IN     CONST EFI_PEI_LOAD_FILE_PPI  *This,
   IN     EFI_PEI_FILE_HANDLE          FileHandle,
-  OUT    EFI_PHYSICAL_ADDRESS         *ImageAddressArg,  OPTIONAL
-  OUT    UINT64                       *ImageSizeArg,     OPTIONAL
+  OUT    EFI_PHYSICAL_ADDRESS         *ImageAddressArg   OPTIONAL,
+  OUT    UINT64                       *ImageSizeArg      OPTIONAL,
   OUT    EFI_PHYSICAL_ADDRESS         *EntryPoint,
   OUT    UINT32                       *AuthenticationState
   );
@@ -1308,9 +1522,9 @@ SecurityPpiNotifyCallback (
 **/
 EFI_STATUS
 ProcessFvFile (
-  IN  PEI_CORE_INSTANCE           *PrivateData,
-  IN  PEI_CORE_FV_HANDLE          *ParentFvCoreHandle,
-  IN  EFI_PEI_FILE_HANDLE         ParentFvFileHandle
+  IN  PEI_CORE_INSTANCE    *PrivateData,
+  IN  PEI_CORE_FV_HANDLE   *ParentFvCoreHandle,
+  IN  EFI_PEI_FILE_HANDLE  ParentFvFileHandle
   );
 
 /**
@@ -1356,12 +1570,12 @@ FindNextCoreFvHandle (
 EFI_STATUS
 EFIAPI
 PeiDefaultMemRead (
-  IN  CONST EFI_PEI_SERVICES            **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI          *This,
-  IN  EFI_PEI_CPU_IO_PPI_WIDTH          Width,
-  IN  UINT64                            Address,
-  IN  UINTN                             Count,
-  IN  OUT VOID                          *Buffer
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  EFI_PEI_CPU_IO_PPI_WIDTH  Width,
+  IN  UINT64                    Address,
+  IN  UINTN                     Count,
+  IN  OUT VOID                  *Buffer
   );
 
 /**
@@ -1386,12 +1600,12 @@ PeiDefaultMemRead (
 EFI_STATUS
 EFIAPI
 PeiDefaultMemWrite (
-  IN  CONST EFI_PEI_SERVICES            **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI          *This,
-  IN  EFI_PEI_CPU_IO_PPI_WIDTH          Width,
-  IN  UINT64                            Address,
-  IN  UINTN                             Count,
-  IN  OUT VOID                          *Buffer
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  EFI_PEI_CPU_IO_PPI_WIDTH  Width,
+  IN  UINT64                    Address,
+  IN  UINTN                     Count,
+  IN  OUT VOID                  *Buffer
   );
 
 /**
@@ -1415,12 +1629,12 @@ PeiDefaultMemWrite (
 EFI_STATUS
 EFIAPI
 PeiDefaultIoRead (
-  IN      CONST EFI_PEI_SERVICES          **PeiServices,
-  IN      CONST EFI_PEI_CPU_IO_PPI        *This,
-  IN      EFI_PEI_CPU_IO_PPI_WIDTH        Width,
-  IN      UINT64                          Address,
-  IN      UINTN                           Count,
-  IN OUT  VOID                            *Buffer
+  IN      CONST EFI_PEI_SERVICES    **PeiServices,
+  IN      CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN      EFI_PEI_CPU_IO_PPI_WIDTH  Width,
+  IN      UINT64                    Address,
+  IN      UINTN                     Count,
+  IN OUT  VOID                      *Buffer
   );
 
 /**
@@ -1444,12 +1658,12 @@ PeiDefaultIoRead (
 EFI_STATUS
 EFIAPI
 PeiDefaultIoWrite (
-  IN      CONST EFI_PEI_SERVICES          **PeiServices,
-  IN      CONST EFI_PEI_CPU_IO_PPI        *This,
-  IN      EFI_PEI_CPU_IO_PPI_WIDTH        Width,
-  IN      UINT64                          Address,
-  IN      UINTN                           Count,
-  IN OUT  VOID                            *Buffer
+  IN      CONST EFI_PEI_SERVICES    **PeiServices,
+  IN      CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN      EFI_PEI_CPU_IO_PPI_WIDTH  Width,
+  IN      UINT64                    Address,
+  IN      UINTN                     Count,
+  IN OUT  VOID                      *Buffer
   );
 
 /**
@@ -1467,9 +1681,9 @@ PeiDefaultIoWrite (
 UINT8
 EFIAPI
 PeiDefaultIoRead8 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address
   );
 
 /**
@@ -1487,9 +1701,9 @@ PeiDefaultIoRead8 (
 UINT16
 EFIAPI
 PeiDefaultIoRead16 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address
   );
 
 /**
@@ -1507,9 +1721,9 @@ PeiDefaultIoRead16 (
 UINT32
 EFIAPI
 PeiDefaultIoRead32 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address
   );
 
 /**
@@ -1527,9 +1741,9 @@ PeiDefaultIoRead32 (
 UINT64
 EFIAPI
 PeiDefaultIoRead64 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address
   );
 
 /**
@@ -1543,10 +1757,10 @@ PeiDefaultIoRead64 (
 VOID
 EFIAPI
 PeiDefaultIoWrite8 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address,
-  IN  UINT8                       Data
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address,
+  IN  UINT8                     Data
   );
 
 /**
@@ -1560,10 +1774,10 @@ PeiDefaultIoWrite8 (
 VOID
 EFIAPI
 PeiDefaultIoWrite16 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address,
-  IN  UINT16                      Data
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address,
+  IN  UINT16                    Data
   );
 
 /**
@@ -1577,10 +1791,10 @@ PeiDefaultIoWrite16 (
 VOID
 EFIAPI
 PeiDefaultIoWrite32 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address,
-  IN  UINT32                      Data
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address,
+  IN  UINT32                    Data
   );
 
 /**
@@ -1594,10 +1808,10 @@ PeiDefaultIoWrite32 (
 VOID
 EFIAPI
 PeiDefaultIoWrite64 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address,
-  IN  UINT64                      Data
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address,
+  IN  UINT64                    Data
   );
 
 /**
@@ -1616,9 +1830,9 @@ PeiDefaultIoWrite64 (
 UINT8
 EFIAPI
 PeiDefaultMemRead8 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address
   );
 
 /**
@@ -1637,9 +1851,9 @@ PeiDefaultMemRead8 (
 UINT16
 EFIAPI
 PeiDefaultMemRead16 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address
   );
 
 /**
@@ -1658,9 +1872,9 @@ PeiDefaultMemRead16 (
 UINT32
 EFIAPI
 PeiDefaultMemRead32 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address
   );
 
 /**
@@ -1679,9 +1893,9 @@ PeiDefaultMemRead32 (
 UINT64
 EFIAPI
 PeiDefaultMemRead64 (
-  IN  CONST EFI_PEI_SERVICES      **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI    *This,
-  IN  UINT64                      Address
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address
   );
 
 /**
@@ -1696,10 +1910,10 @@ PeiDefaultMemRead64 (
 VOID
 EFIAPI
 PeiDefaultMemWrite8 (
-  IN  CONST EFI_PEI_SERVICES        **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI      *This,
-  IN  UINT64                        Address,
-  IN  UINT8                         Data
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address,
+  IN  UINT8                     Data
   );
 
 /**
@@ -1714,10 +1928,10 @@ PeiDefaultMemWrite8 (
 VOID
 EFIAPI
 PeiDefaultMemWrite16 (
-  IN  CONST EFI_PEI_SERVICES        **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI      *This,
-  IN  UINT64                        Address,
-  IN  UINT16                        Data
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address,
+  IN  UINT16                    Data
   );
 
 /**
@@ -1732,10 +1946,10 @@ PeiDefaultMemWrite16 (
 VOID
 EFIAPI
 PeiDefaultMemWrite32 (
-  IN  CONST EFI_PEI_SERVICES        **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI      *This,
-  IN  UINT64                        Address,
-  IN  UINT32                        Data
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address,
+  IN  UINT32                    Data
   );
 
 /**
@@ -1750,13 +1964,13 @@ PeiDefaultMemWrite32 (
 VOID
 EFIAPI
 PeiDefaultMemWrite64 (
-  IN  CONST EFI_PEI_SERVICES        **PeiServices,
-  IN  CONST EFI_PEI_CPU_IO_PPI      *This,
-  IN  UINT64                        Address,
-  IN  UINT64                        Data
+  IN  CONST EFI_PEI_SERVICES    **PeiServices,
+  IN  CONST EFI_PEI_CPU_IO_PPI  *This,
+  IN  UINT64                    Address,
+  IN  UINT64                    Data
   );
 
-extern EFI_PEI_CPU_IO_PPI gPeiDefaultCpuIoPpi;
+extern EFI_PEI_CPU_IO_PPI  gPeiDefaultCpuIoPpi;
 
 //
 // Default EFI_PEI_PCI_CFG2_PPI support for EFI_PEI_SERVICES table when PeiCore initialization.
@@ -1784,11 +1998,11 @@ extern EFI_PEI_CPU_IO_PPI gPeiDefaultCpuIoPpi;
 EFI_STATUS
 EFIAPI
 PeiDefaultPciCfg2Read (
-  IN CONST  EFI_PEI_SERVICES          **PeiServices,
-  IN CONST  EFI_PEI_PCI_CFG2_PPI      *This,
-  IN        EFI_PEI_PCI_CFG_PPI_WIDTH Width,
-  IN        UINT64                    Address,
-  IN OUT    VOID                      *Buffer
+  IN CONST  EFI_PEI_SERVICES           **PeiServices,
+  IN CONST  EFI_PEI_PCI_CFG2_PPI       *This,
+  IN        EFI_PEI_PCI_CFG_PPI_WIDTH  Width,
+  IN        UINT64                     Address,
+  IN OUT    VOID                       *Buffer
   );
 
 /**
@@ -1812,11 +2026,11 @@ PeiDefaultPciCfg2Read (
 EFI_STATUS
 EFIAPI
 PeiDefaultPciCfg2Write (
-  IN CONST  EFI_PEI_SERVICES          **PeiServices,
-  IN CONST  EFI_PEI_PCI_CFG2_PPI      *This,
-  IN        EFI_PEI_PCI_CFG_PPI_WIDTH Width,
-  IN        UINT64                    Address,
-  IN OUT    VOID                      *Buffer
+  IN CONST  EFI_PEI_SERVICES           **PeiServices,
+  IN CONST  EFI_PEI_PCI_CFG2_PPI       *This,
+  IN        EFI_PEI_PCI_CFG_PPI_WIDTH  Width,
+  IN        UINT64                     Address,
+  IN OUT    VOID                       *Buffer
   );
 
 /**
@@ -1841,15 +2055,15 @@ PeiDefaultPciCfg2Write (
 EFI_STATUS
 EFIAPI
 PeiDefaultPciCfg2Modify (
-  IN CONST  EFI_PEI_SERVICES          **PeiServices,
-  IN CONST  EFI_PEI_PCI_CFG2_PPI      *This,
-  IN        EFI_PEI_PCI_CFG_PPI_WIDTH Width,
-  IN        UINT64                    Address,
-  IN        VOID                      *SetBits,
-  IN        VOID                      *ClearBits
+  IN CONST  EFI_PEI_SERVICES           **PeiServices,
+  IN CONST  EFI_PEI_PCI_CFG2_PPI       *This,
+  IN        EFI_PEI_PCI_CFG_PPI_WIDTH  Width,
+  IN        UINT64                     Address,
+  IN        VOID                       *SetBits,
+  IN        VOID                       *ClearBits
   );
 
-extern EFI_PEI_PCI_CFG2_PPI gPeiDefaultPciCfg2Ppi;
+extern EFI_PEI_PCI_CFG2_PPI  gPeiDefaultPciCfg2Ppi;
 
 /**
   After PeiCore image is shadowed into permanent memory, all build-in FvPpi should
@@ -1861,7 +2075,48 @@ extern EFI_PEI_PCI_CFG2_PPI gPeiDefaultPciCfg2Ppi;
 **/
 VOID
 PeiReinitializeFv (
-  IN  PEI_CORE_INSTANCE           *PrivateData
+  IN  PEI_CORE_INSTANCE  *PrivateData
   );
 
-#endif
+/**
+  Register a callback to be called after a minimum delay has occurred.
+
+  @param[in] This           Pointer to the EFI_DELAYED_DISPATCH_PPI instance
+  @param[in] Function       Function to call back
+  @param[in] Context        Context data
+  @param[in] DelayedGroupId Delayed dispatch request ID the caller will wait on
+  @param[in] Delay          Delay interval
+
+  @retval EFI_SUCCESS               Function successfully loaded
+  @retval EFI_INVALID_PARAMETER     One of the Arguments is not supported
+  @retval EFI_OUT_OF_RESOURCES      No more entries
+
+**/
+EFI_STATUS
+EFIAPI
+PeiDelayedDispatchRegister (
+  IN  EFI_DELAYED_DISPATCH_PPI       *This,
+  IN  EFI_DELAYED_DISPATCH_FUNCTION  Function,
+  IN  UINT64                         Context,
+  IN  EFI_GUID                       *DelayedGroupId   OPTIONAL,
+  IN  UINT32                         Delay
+  );
+
+/**
+  Wait on a registered Delayed Dispatch unit that has a DelayedGroupId. Continue
+  to dispatch all registered delayed dispatch entries until *ALL* entries with
+  DelayedGroupId have completed.
+
+  @param[in] This            The Delayed Dispatch PPI pointer.
+  @param[in] DelayedGroupId  Delayed dispatch request ID the caller will wait on
+
+  @retval EFI_SUCCESS               Function successfully invoked
+  @retval EFI_INVALID_PARAMETER     One of the Arguments is not supported
+
+**/
+EFI_STATUS
+EFIAPI
+PeiDelayedDispatchWaitOnEvent (
+  IN  EFI_DELAYED_DISPATCH_PPI  *This,
+  IN  EFI_GUID                  DelayedGroupId
+  );

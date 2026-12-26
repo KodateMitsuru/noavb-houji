@@ -40,7 +40,7 @@
 
 
 [LibraryClasses]
-  BaseMemoryLibOptDxe
+  BaseMemoryLib
   BaseLib
   PcdLib
   PrintLib

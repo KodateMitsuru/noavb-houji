@@ -379,6 +379,7 @@ DeviceTreeValidate (UINT8 *DeviceTreeBuff,
 INT32 GetDtboIdx (VOID);
 INT32 GetDtbIdx (VOID);
 #include <Library/fdtcompat.h>
+struct fdt_entry_node;
 VOID DeleteDtList (struct fdt_entry_node** DtList);
 BOOLEAN AppendToDtList (struct fdt_entry_node **DtList,
                 UINT64 Address,

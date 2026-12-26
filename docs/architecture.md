@@ -60,10 +60,12 @@ XBL (verifies abl_a/b signature, ARB=1)
 
 ## Repository boundary
 
-- Single repository, CLO/AOSP EDK2 baseline only; no Project Mu / WOA platform SDK.
-- `edk2/` is the vendored CLO EDK2 tree (`c63d5920...`) including `QcomModulePkg`
-  with all NoAVB / trailing-boot / KeyMint / LKM-handoff modifications applied
-  directly in-tree.
+- Single repository, upstream Tianocore `edk2-stable202611` (`556dcfb4...`) core
+  packages + CLO `QcomModulePkg` (`c63d5920...`); no Project Mu / WOA SDK.
+- `edk2/` holds the trimmed `edk2-stable202611` core packages (`ArmPkg`,
+  `ArmPlatformPkg`, `BaseTools`, `EmbeddedPkg`, `FatPkg`, `MdeModulePkg`,
+  `MdePkg`, `UefiCpuPkg`) and `QcomModulePkg` with all NoAVB / trailing-boot /
+  KeyMint / LKM-handoff modifications applied directly in-tree.
 - `Platforms/HoujiPkg/`, `Silicon/QC/Sm8650/QcomPkg/`, `BootShim/`, `kernel/`,
   and `tools/` are project-owned / Qualcomm-AOSP platform code.
 - External-only: `/opt/ddk` for the LKM and OTA/device images for packing; QEMU

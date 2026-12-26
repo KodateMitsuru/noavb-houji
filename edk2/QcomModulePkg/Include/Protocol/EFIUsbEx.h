@@ -46,17 +46,6 @@ typedef struct {
 } USB_DEVICE_QUALIFIER_DESCRIPTOR;
 
 ///
-/// Standard Binary Object Store Descriptor
-/// USB 3.0 spec, Section 9.6.2
-///
-typedef struct {
-  UINT8 Length;
-  UINT8 DescriptorType;
-  UINT16 TotalLength;
-  UINT8 NumDeviceCaps;
-} USB_BOS_DESCRIPTOR;
-
-///
 /// Standard Device Capability Descriptor
 /// USB 3.0 spec, Section 9.6.2
 ///
@@ -165,7 +154,6 @@ typedef enum {
   USB_DESC_TYPE_OTG = 0x09,
   USB_DESC_TYPE_DEBUG = 0x0A,
   USB_DESC_TYPE_INTERFACE_ASSOCIATION_QC = 0x0B,
-  USB_DESC_TYPE_BOS = 0x0F,
   USB_DESC_TYPE_DEVICE_CAPABILITY = 0x10,
   USB_DESC_TYPE_SS_ENDPOINT_COMPANION = 0x30,
 

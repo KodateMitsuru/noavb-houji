@@ -32,6 +32,6 @@
 
 [LibraryClasses]
   DebugLib
-  BaseMemoryLibOptDxe
+  BaseMemoryLib
   UefiBootServicesTableLib
 

@@ -9,8 +9,7 @@
 
 **/
 
-#ifndef __SPI_NOR_FLASH_PROTOCOL_H__
-#define __SPI_NOR_FLASH_PROTOCOL_H__
+#pragma once
 
 #include <Protocol/SpiConfiguration.h>
 
@@ -22,6 +21,14 @@
     { 0x85, 0x78, 0x2a, 0x7d, 0x6a, 0x87, 0x44, 0x4b }}
 
 typedef struct _EFI_SPI_NOR_FLASH_PROTOCOL EFI_SPI_NOR_FLASH_PROTOCOL;
+
+#define EDKII_SPI_NOR_FLASH_PROTOCOL_EX_GUID  \
+  { 0x99def701, 0x7ff9, 0x46b5,             \
+    { 0x84, 0x52, 0x56, 0x8e, 0xfe, 0x5b, 0xa9, 0x9b }}
+
+#define EDKII_SPI_NOR_FLASH_PROTOCOL_EX_VERSION  0x0100
+
+typedef struct _EDKII_SPI_NOR_FLASH_PROTOCOL_EX EDKII_SPI_NOR_FLASH_PROTOCOL_EX;
 
 /**
   Read the 3 byte manufacture and device ID from the SPI flash.
@@ -44,7 +51,7 @@ typedef struct _EFI_SPI_NOR_FLASH_PROTOCOL EFI_SPI_NOR_FLASH_PROTOCOL;
 **/
 typedef
 EFI_STATUS
-(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_GET_FLASH_ID) (
+(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_GET_FLASH_ID)(
   IN  CONST EFI_SPI_NOR_FLASH_PROTOCOL  *This,
   OUT UINT8                             *Buffer
   );
@@ -69,7 +76,7 @@ EFI_STATUS
 **/
 typedef
 EFI_STATUS
-(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_READ_DATA) (
+(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_READ_DATA)(
   IN  CONST EFI_SPI_NOR_FLASH_PROTOCOL  *This,
   IN  UINT32                            FlashAddress,
   IN  UINT32                            LengthInBytes,
@@ -92,7 +99,7 @@ EFI_STATUS
 **/
 typedef
 EFI_STATUS
-(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_READ_STATUS) (
+(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_READ_STATUS)(
   IN  CONST EFI_SPI_NOR_FLASH_PROTOCOL  *This,
   IN  UINT32                            LengthInBytes,
   OUT UINT8                             *FlashStatus
@@ -101,7 +108,7 @@ EFI_STATUS
 /**
   Write the flash status register.
 
-  This routine must be called at or below TPL_N OTIFY.
+  This routine must be called at or below TPL_NOTIFY.
   This routine writes the flash part status register.
 
   @param[in] This           Pointer to an EFI_SPI_NOR_FLASH_PROTOCOL data
@@ -115,7 +122,7 @@ EFI_STATUS
 **/
 typedef
 EFI_STATUS
-(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_WRITE_STATUS) (
+(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_WRITE_STATUS)(
   IN CONST EFI_SPI_NOR_FLASH_PROTOCOL  *This,
   IN UINT32                            LengthInBytes,
   IN UINT8                             *FlashStatus
@@ -143,7 +150,7 @@ EFI_STATUS
 **/
 typedef
 EFI_STATUS
-(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_WRITE_DATA) (
+(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_WRITE_DATA)(
   IN CONST EFI_SPI_NOR_FLASH_PROTOCOL  *This,
   IN UINT32                            FlashAddress,
   IN UINT32                            LengthInBytes,
@@ -170,10 +177,38 @@ EFI_STATUS
 **/
 typedef
 EFI_STATUS
-(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_ERASE) (
+(EFIAPI *EFI_SPI_NOR_FLASH_PROTOCOL_ERASE)(
   IN CONST EFI_SPI_NOR_FLASH_PROTOCOL  *This,
   IN UINT32                            FlashAddress,
   IN UINT32                            BlockCount
+  );
+
+/**
+  Switch the SPI NOR flash device to 4-byte address mode.
+
+  @param[in]  This    Pointer to an EDKII_SPI_NOR_FLASH_PROTOCOL_EX data structure.
+
+  @retval EFI_SUCCESS   Device is in 4-byte address mode.
+  @retval Other         Failed to switch address mode.
+**/
+typedef
+EFI_STATUS
+(EFIAPI *EDKII_SPI_NOR_FLASH_PROTOCOL_ENTER_4BYTE)(
+  IN CONST EDKII_SPI_NOR_FLASH_PROTOCOL_EX  *This
+  );
+
+/**
+  Switch the SPI NOR flash device to 3-byte address mode.
+
+  @param[in]  This    Pointer to an EDKII_SPI_NOR_FLASH_PROTOCOL_EX data structure.
+
+  @retval EFI_SUCCESS   Device is in 3-byte address mode.
+  @retval Other         Failed to switch address mode.
+**/
+typedef
+EFI_STATUS
+(EFIAPI *EDKII_SPI_NOR_FLASH_PROTOCOL_EXIT_4BYTE)(
+  IN CONST EDKII_SPI_NOR_FLASH_PROTOCOL_EX  *This
   );
 
 ///
@@ -198,59 +233,75 @@ struct _EFI_SPI_NOR_FLASH_PROTOCOL {
   ///
   /// Pointer to an EFI_SPI_PERIPHERAL data structure
   ///
-  CONST EFI_SPI_PERIPHERAL                *SpiPeripheral;
+  CONST EFI_SPI_PERIPHERAL                   *SpiPeripheral;
 
   ///
   /// Flash size in bytes
   ///
-  UINT32                                  FlashSize;
+  UINT32                                     FlashSize;
 
   ///
   /// Manufacture and Device ID
   ///
-  UINT8                                   Deviceid[3];
+  UINT8                                      Deviceid[3];
 
   ///
   /// Erase block size in bytes
   ///
-  UINT32                                  EraseBlockBytes;
+  UINT32                                     EraseBlockBytes;
 
   ///
   /// Read the 3 byte manufacture and device ID from the SPI flash.
   ///
-  EFI_SPI_NOR_FLASH_PROTOCOL_GET_FLASH_ID GetFlashid;
+  EFI_SPI_NOR_FLASH_PROTOCOL_GET_FLASH_ID    GetFlashid;
 
   ///
   /// Read data from the SPI flash.
   ///
-  EFI_SPI_NOR_FLASH_PROTOCOL_READ_DATA    ReadData;
+  EFI_SPI_NOR_FLASH_PROTOCOL_READ_DATA       ReadData;
 
   ///
   /// Low frequency read data from the SPI flash.
   ///
-  EFI_SPI_NOR_FLASH_PROTOCOL_READ_DATA    LfReadData;
+  EFI_SPI_NOR_FLASH_PROTOCOL_READ_DATA       LfReadData;
 
   ///
   /// Read the flash status register.
   ///
-  EFI_SPI_NOR_FLASH_PROTOCOL_READ_STATUS  ReadStatus;
+  EFI_SPI_NOR_FLASH_PROTOCOL_READ_STATUS     ReadStatus;
 
   ///
   /// Write the flash status register.
   ///
-  EFI_SPI_NOR_FLASH_PROTOCOL_WRITE_STATUS WriteStatus;
+  EFI_SPI_NOR_FLASH_PROTOCOL_WRITE_STATUS    WriteStatus;
 
   ///
   /// Write data to the SPI flash.
   ///
-  EFI_SPI_NOR_FLASH_PROTOCOL_WRITE_DATA   WriteData;
+  EFI_SPI_NOR_FLASH_PROTOCOL_WRITE_DATA      WriteData;
 
   ///
   /// Efficiently erases one or more 4KiB regions in the SPI flash.
   ///
-  EFI_SPI_NOR_FLASH_PROTOCOL_ERASE        Erase;
+  EFI_SPI_NOR_FLASH_PROTOCOL_ERASE           Erase;
 };
 
-extern EFI_GUID gEfiSpiNorFlashProtocolGuid;
+struct _EDKII_SPI_NOR_FLASH_PROTOCOL_EX {
+  ///
+  /// Version of this extended protocol.
+  ///
+  UINT16                                      Version;
 
-#endif // __SPI_NOR_FLASH_PROTOCOL_H__
+  ///
+  /// Switch to 4-byte address mode.
+  ///
+  EDKII_SPI_NOR_FLASH_PROTOCOL_ENTER_4BYTE    Enter4Byte;
+
+  ///
+  /// Switch to 3-byte address mode.
+  ///
+  EDKII_SPI_NOR_FLASH_PROTOCOL_EXIT_4BYTE     Exit4Byte;
+};
+
+extern EFI_GUID  gEfiSpiNorFlashProtocolGuid;
+extern EFI_GUID  gEdkiiSpiNorFlashProtocolExGuid;

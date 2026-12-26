@@ -30,7 +30,7 @@
 
 [LibraryClasses]
   DebugLib
-  BaseMemoryLibOptDxe
+  BaseMemoryLib
 
 [Packages]
   MdePkg/MdePkg.dec

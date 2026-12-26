@@ -22,19 +22,27 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 EFI_STATUS
 PciOperateRegister (
-  IN  PCI_IO_DEVICE *PciIoDevice,
-  IN  UINT16        Command,
-  IN  UINT8         Offset,
-  IN  UINT8         Operation,
-  OUT UINT16        *PtrCommand
+  IN  PCI_IO_DEVICE  *PciIoDevice,
+  IN  UINT16         Command,
+  IN  UINT8          Offset,
+  IN  UINT8          Operation,
+  OUT UINT16         *PtrCommand
   )
 {
-  UINT16              OldCommand;
-  EFI_STATUS          Status;
-  EFI_PCI_IO_PROTOCOL *PciIo;
+  UINT16               OldCommand;
+  EFI_STATUS           Status;
+  EFI_PCI_IO_PROTOCOL  *PciIo;
 
-  OldCommand  = 0;
-  PciIo       = &PciIoDevice->PciIo;
+  //
+  // Enable/disable register have no effect when Command == 0, and the old
+  // value is not being returned.
+  //
+  if ((Command == 0) && (Operation != EFI_SET_REGISTER) && (Operation != EFI_GET_REGISTER)) {
+    return EFI_SUCCESS;
+  }
+
+  OldCommand = 0;
+  PciIo      = &PciIoDevice->PciIo;
 
   if (Operation != EFI_SET_REGISTER) {
     Status = PciIo->Pci.Read (
@@ -46,15 +54,24 @@ PciOperateRegister (
                           );
 
     if (Operation == EFI_GET_REGISTER) {
+      ASSERT (PtrCommand != NULL);
       *PtrCommand = OldCommand;
       return Status;
     }
   }
 
   if (Operation == EFI_ENABLE_REGISTER) {
-    OldCommand = (UINT16) (OldCommand | Command);
+    if ((OldCommand & Command) == Command) {
+      return EFI_SUCCESS;
+    }
+
+    OldCommand = (UINT16)(OldCommand | Command);
   } else if (Operation == EFI_DISABLE_REGISTER) {
-    OldCommand = (UINT16) (OldCommand & ~(Command));
+    if ((~OldCommand & Command) == Command) {
+      return EFI_SUCCESS;
+    }
+
+    OldCommand = (UINT16)(OldCommand & ~(Command));
   } else {
     OldCommand = Command;
   }
@@ -124,10 +141,8 @@ LocateCapabilityRegBlock (
   if (*Offset != 0) {
     CapabilityPtr = *Offset;
   } else {
-
     CapabilityPtr = 0;
     if (IS_CARDBUS_BRIDGE (&PciIoDevice->Pci)) {
-
       PciIoDevice->PciIo.Pci.Read (
                                &PciIoDevice->PciIo,
                                EfiPciIoWidthUint8,
@@ -136,11 +151,10 @@ LocateCapabilityRegBlock (
                                &CapabilityPtr
                                );
     } else {
-
       PciIoDevice->PciIo.Pci.Read (
                                &PciIoDevice->PciIo,
                                EfiPciIoWidthUint8,
-                               PCI_CAPBILITY_POINTER_OFFSET,
+                               PCI_CAPABILITY_POINTER_OFFSET,
                                1,
                                &CapabilityPtr
                                );
@@ -156,12 +170,12 @@ LocateCapabilityRegBlock (
                              &CapabilityEntry
                              );
 
-    CapabilityID = (UINT8) CapabilityEntry;
+    CapabilityID = (UINT8)CapabilityEntry;
 
     if (CapabilityID == CapId) {
       *Offset = CapabilityPtr;
       if (NextRegBlock != NULL) {
-        *NextRegBlock = (UINT8) (CapabilityEntry >> 8);
+        *NextRegBlock = (UINT8)(CapabilityEntry >> 8);
       }
 
       return EFI_SUCCESS;
@@ -171,11 +185,11 @@ LocateCapabilityRegBlock (
     // Certain PCI device may incorrectly have capability pointing to itself,
     // break to avoid dead loop.
     //
-    if (CapabilityPtr == (UINT8) (CapabilityEntry >> 8)) {
+    if (CapabilityPtr == (UINT8)(CapabilityEntry >> 8)) {
       break;
     }
 
-    CapabilityPtr = (UINT8) (CapabilityEntry >> 8);
+    CapabilityPtr = (UINT8)(CapabilityEntry >> 8);
   }
 
   return EFI_NOT_FOUND;
@@ -196,16 +210,16 @@ LocateCapabilityRegBlock (
 **/
 EFI_STATUS
 LocatePciExpressCapabilityRegBlock (
-  IN     PCI_IO_DEVICE *PciIoDevice,
-  IN     UINT16        CapId,
-  IN OUT UINT32        *Offset,
-     OUT UINT32        *NextRegBlock OPTIONAL
+  IN     PCI_IO_DEVICE  *PciIoDevice,
+  IN     UINT16         CapId,
+  IN OUT UINT32         *Offset,
+  OUT UINT32            *NextRegBlock OPTIONAL
   )
 {
-  EFI_STATUS           Status;
-  UINT32               CapabilityPtr;
-  UINT32               CapabilityEntry;
-  UINT16               CapabilityID;
+  EFI_STATUS  Status;
+  UINT32      CapabilityPtr;
+  UINT32      CapabilityEntry;
+  UINT16      CapabilityID;
 
   //
   // To check the capability of this device supports
@@ -225,13 +239,13 @@ LocatePciExpressCapabilityRegBlock (
     // Mask it to DWORD alignment per PCI spec
     //
     CapabilityPtr &= 0xFFC;
-    Status = PciIoDevice->PciIo.Pci.Read (
-                                      &PciIoDevice->PciIo,
-                                      EfiPciIoWidthUint32,
-                                      CapabilityPtr,
-                                      1,
-                                      &CapabilityEntry
-                                      );
+    Status         = PciIoDevice->PciIo.Pci.Read (
+                                              &PciIoDevice->PciIo,
+                                              EfiPciIoWidthUint32,
+                                              CapabilityPtr,
+                                              1,
+                                              &CapabilityEntry
+                                              );
     if (EFI_ERROR (Status)) {
       break;
     }
@@ -240,7 +254,7 @@ LocatePciExpressCapabilityRegBlock (
       DEBUG ((
         DEBUG_WARN,
         "%a: [%02x|%02x|%02x] failed to access config space at offset 0x%x\n",
-        __FUNCTION__,
+        __func__,
         PciIoDevice->BusNumber,
         PciIoDevice->DeviceNumber,
         PciIoDevice->FunctionNumber,
@@ -249,7 +263,7 @@ LocatePciExpressCapabilityRegBlock (
       break;
     }
 
-    CapabilityID = (UINT16) CapabilityEntry;
+    CapabilityID = (UINT16)CapabilityEntry;
 
     if (CapabilityID == CapId) {
       *Offset = CapabilityPtr;

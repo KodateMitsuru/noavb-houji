@@ -63,7 +63,7 @@
     <LibraryClasses>
       NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
   }
-  ArmPkg/Drivers/ArmGic/ArmGicDxe.inf
+  ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
   ArmPkg/Drivers/CpuDxe/CpuDxe.inf
   ArmPkg/Drivers/TimerDxe/TimerDxe.inf
   EmbeddedPkg/Drivers/DtPlatformDxe/DtPlatformDxe.inf
@@ -106,16 +106,16 @@
       UefiApplicationEntryPoint|MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf
       CacheMaintenanceLib|ArmPkg/Library/ArmCacheMaintenanceLib/ArmCacheMaintenanceLib.inf
       Zlib|QcomModulePkg/Library/zlib/zlib.inf
-      ArmLib|ArmPkg/Library/ArmLib/ArmBaseLib.inf
+      ArmLib|MdePkg/Library/ArmLib/ArmBaseLib.inf
       BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
       DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
       DevicePathLib|MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.inf
       HobLib|MdePkg/Library/DxeHobLib/DxeHobLib.inf
       PerformanceLib|MdeModulePkg/Library/DxePerformanceLib/DxePerformanceLib.inf
       DebugPrintErrorLevelLib|MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
-      FdtLib|EmbeddedPkg/Library/FdtLib/FdtLib.inf
-      LibUfdt|EmbeddedPkg/Library/LibUfdt/LibUfdt.inf
-      ArmSmcLib|ArmPkg/Library/ArmSmcLib/ArmSmcLib.inf
+      FdtLib|QcomModulePkg/Library/FdtLib/FdtLib.inf
+      LibUfdt|QcomModulePkg/Library/LibUfdt/LibUfdt.inf
+      ArmSmcLib|MdePkg/Library/ArmSmcLib/ArmSmcLib.inf
       BootLib|QcomModulePkg/Library/BootLib/BootLib.inf
       StackCanary|QcomModulePkg/Library/StackCanary/StackCanary.inf
       FastbootLib|QcomModulePkg/Library/FastbootLib/FastbootLib.inf

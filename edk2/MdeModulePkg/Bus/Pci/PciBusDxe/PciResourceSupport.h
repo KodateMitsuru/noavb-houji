@@ -6,8 +6,7 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 
 **/
 
-#ifndef _EFI_PCI_RESOURCE_SUPPORT_H_
-#define _EFI_PCI_RESOURCE_SUPPORT_H_
+#pragma once
 
 typedef enum {
   PciResUsageTypical,
@@ -17,18 +16,28 @@ typedef enum {
 #define PCI_RESOURCE_SIGNATURE  SIGNATURE_32 ('p', 'c', 'r', 'c')
 
 typedef struct {
-  UINT32              Signature;
-  LIST_ENTRY          Link;
-  LIST_ENTRY          ChildList;
-  PCI_IO_DEVICE       *PciDev;
-  UINT64              Alignment;
-  UINT64              Offset;
-  UINT8               Bar;
-  PCI_BAR_TYPE        ResType;
-  UINT64              Length;
-  BOOLEAN             Reserved;
-  PCI_RESOURCE_USAGE  ResourceUsage;
-  BOOLEAN             Virtual;
+  UINT32                Signature;
+  LIST_ENTRY            Link;
+  LIST_ENTRY            ChildList;
+  PCI_IO_DEVICE         *PciDev;
+  UINT64                Alignment;
+  UINT64                Offset;
+  UINT8                 Bar;
+  PCI_BAR_TYPE          ResType;
+  UINT64                Length;
+  BOOLEAN               Reserved;
+  PCI_RESOURCE_USAGE    ResourceUsage;
+  BOOLEAN               Virtual;
+  //
+  // TRUE if the resource occupies a fixed range [FixedBase, FixedLimit]:
+  // either a BAR described by an Enhanced Allocation entry, or a PCI-PCI
+  // bridge window that is pinned by such fixed resources below it. Fixed
+  // resources are not assigned by the allocator, and do not consume any of
+  // the resources allocated to their parent.
+  //
+  BOOLEAN               Fixed;
+  UINT64                FixedBase;
+  UINT64                FixedLimit;
 } PCI_RESOURCE_NODE;
 
 #define RESOURCE_NODE_FROM_LINK(a) \
@@ -43,8 +52,8 @@ typedef struct {
 **/
 VOID
 SkipVGAAperture (
-  OUT UINT64   *Start,
-  IN  UINT64   Length
+  OUT UINT64  *Start,
+  IN  UINT64  Length
   );
 
 /**
@@ -56,13 +65,18 @@ SkipVGAAperture (
 **/
 VOID
 SkipIsaAliasAperture (
-  OUT UINT64   *Start,
-  IN  UINT64   Length
+  OUT UINT64  *Start,
+  IN  UINT64  Length
   );
 
 /**
   This function inserts a resource node into the resource list.
-  The resource list is sorted in descend order.
+  The resource list is sorted in descending order of alignment. Resource
+  nodes with the same alignment are sorted by the remainder of their
+  length modulo the alignment: nodes without a remainder come first,
+  followed by the others in descending order of the remainder. Resource
+  nodes that rank equal, such as BARs of the same size, keep their
+  insertion order.
 
   @param Bridge  PCI resource node for bridge.
   @param ResNode Resource node want to be inserted.
@@ -70,8 +84,8 @@ SkipIsaAliasAperture (
 **/
 VOID
 InsertResourceNode (
-  IN OUT PCI_RESOURCE_NODE   *Bridge,
-  IN     PCI_RESOURCE_NODE   *ResNode
+  IN OUT PCI_RESOURCE_NODE  *Bridge,
+  IN     PCI_RESOURCE_NODE  *ResNode
   );
 
 /**
@@ -94,9 +108,9 @@ InsertResourceNode (
 **/
 VOID
 MergeResourceTree (
-  IN PCI_RESOURCE_NODE   *Dst,
-  IN PCI_RESOURCE_NODE   *Res,
-  IN BOOLEAN             TypeMerge
+  IN PCI_RESOURCE_NODE  *Dst,
+  IN PCI_RESOURCE_NODE  *Res,
+  IN BOOLEAN            TypeMerge
   );
 
 /**
@@ -108,7 +122,7 @@ MergeResourceTree (
 **/
 VOID
 CalculateApertureIo16 (
-  IN PCI_RESOURCE_NODE    *Bridge
+  IN PCI_RESOURCE_NODE  *Bridge
   );
 
 /**
@@ -120,7 +134,7 @@ CalculateApertureIo16 (
 **/
 VOID
 CalculateResourceAperture (
-  IN PCI_RESOURCE_NODE    *Bridge
+  IN PCI_RESOURCE_NODE  *Bridge
   );
 
 /**
@@ -136,12 +150,12 @@ CalculateResourceAperture (
 **/
 VOID
 GetResourceFromDevice (
-  IN     PCI_IO_DEVICE     *PciDev,
-  IN OUT PCI_RESOURCE_NODE *IoNode,
-  IN OUT PCI_RESOURCE_NODE *Mem32Node,
-  IN OUT PCI_RESOURCE_NODE *PMem32Node,
-  IN OUT PCI_RESOURCE_NODE *Mem64Node,
-  IN OUT PCI_RESOURCE_NODE *PMem64Node
+  IN     PCI_IO_DEVICE      *PciDev,
+  IN OUT PCI_RESOURCE_NODE  *IoNode,
+  IN OUT PCI_RESOURCE_NODE  *Mem32Node,
+  IN OUT PCI_RESOURCE_NODE  *PMem32Node,
+  IN OUT PCI_RESOURCE_NODE  *Mem64Node,
+  IN OUT PCI_RESOURCE_NODE  *PMem64Node
   );
 
 /**
@@ -160,12 +174,12 @@ GetResourceFromDevice (
 **/
 PCI_RESOURCE_NODE *
 CreateResourceNode (
-  IN PCI_IO_DEVICE         *PciDev,
-  IN UINT64                Length,
-  IN UINT64                Alignment,
-  IN UINT8                 Bar,
-  IN PCI_BAR_TYPE          ResType,
-  IN PCI_RESOURCE_USAGE    ResUsage
+  IN PCI_IO_DEVICE       *PciDev,
+  IN UINT64              Length,
+  IN UINT64              Alignment,
+  IN UINT8               Bar,
+  IN PCI_BAR_TYPE        ResType,
+  IN PCI_RESOURCE_USAGE  ResUsage
   );
 
 /**
@@ -184,12 +198,12 @@ CreateResourceNode (
 **/
 PCI_RESOURCE_NODE *
 CreateVfResourceNode (
-  IN PCI_IO_DEVICE         *PciDev,
-  IN UINT64                Length,
-  IN UINT64                Alignment,
-  IN UINT8                 Bar,
-  IN PCI_BAR_TYPE          ResType,
-  IN PCI_RESOURCE_USAGE    ResUsage
+  IN PCI_IO_DEVICE       *PciDev,
+  IN UINT64              Length,
+  IN UINT64              Alignment,
+  IN UINT8               Bar,
+  IN PCI_BAR_TYPE        ResType,
+  IN PCI_RESOURCE_USAGE  ResUsage
   );
 
 /**
@@ -206,12 +220,12 @@ CreateVfResourceNode (
 **/
 VOID
 CreateResourceMap (
-  IN     PCI_IO_DEVICE     *Bridge,
-  IN OUT PCI_RESOURCE_NODE *IoNode,
-  IN OUT PCI_RESOURCE_NODE *Mem32Node,
-  IN OUT PCI_RESOURCE_NODE *PMem32Node,
-  IN OUT PCI_RESOURCE_NODE *Mem64Node,
-  IN OUT PCI_RESOURCE_NODE *PMem64Node
+  IN     PCI_IO_DEVICE      *Bridge,
+  IN OUT PCI_RESOURCE_NODE  *IoNode,
+  IN OUT PCI_RESOURCE_NODE  *Mem32Node,
+  IN OUT PCI_RESOURCE_NODE  *PMem32Node,
+  IN OUT PCI_RESOURCE_NODE  *Mem64Node,
+  IN OUT PCI_RESOURCE_NODE  *PMem64Node
   );
 
 /**
@@ -227,12 +241,12 @@ CreateResourceMap (
 **/
 VOID
 ResourcePaddingPolicy (
-  IN PCI_IO_DEVICE     *PciDev,
-  IN PCI_RESOURCE_NODE *IoNode,
-  IN PCI_RESOURCE_NODE *Mem32Node,
-  IN PCI_RESOURCE_NODE *PMem32Node,
-  IN PCI_RESOURCE_NODE *Mem64Node,
-  IN PCI_RESOURCE_NODE *PMem64Node
+  IN PCI_IO_DEVICE      *PciDev,
+  IN PCI_RESOURCE_NODE  *IoNode,
+  IN PCI_RESOURCE_NODE  *Mem32Node,
+  IN PCI_RESOURCE_NODE  *PMem32Node,
+  IN PCI_RESOURCE_NODE  *Mem64Node,
+  IN PCI_RESOURCE_NODE  *PMem64Node
   );
 
 /**
@@ -251,11 +265,11 @@ ResourcePaddingPolicy (
 **/
 VOID
 DegradeResource (
-  IN PCI_IO_DEVICE     *Bridge,
-  IN PCI_RESOURCE_NODE *Mem32Node,
-  IN PCI_RESOURCE_NODE *PMem32Node,
-  IN PCI_RESOURCE_NODE *Mem64Node,
-  IN PCI_RESOURCE_NODE *PMem64Node
+  IN PCI_IO_DEVICE      *Bridge,
+  IN PCI_RESOURCE_NODE  *Mem32Node,
+  IN PCI_RESOURCE_NODE  *PMem32Node,
+  IN PCI_RESOURCE_NODE  *Mem64Node,
+  IN PCI_RESOURCE_NODE  *PMem64Node
   );
 
 /**
@@ -270,8 +284,8 @@ DegradeResource (
 **/
 BOOLEAN
 BridgeSupportResourceDecode (
-  IN PCI_IO_DEVICE *Bridge,
-  IN UINT32        Decode
+  IN PCI_IO_DEVICE  *Bridge,
+  IN UINT32         Decode
   );
 
 /**
@@ -288,8 +302,8 @@ BridgeSupportResourceDecode (
 **/
 EFI_STATUS
 ProgramResource (
-  IN UINT64            Base,
-  IN PCI_RESOURCE_NODE *Bridge
+  IN UINT64             Base,
+  IN PCI_RESOURCE_NODE  *Bridge
   );
 
 /**
@@ -301,8 +315,8 @@ ProgramResource (
 **/
 VOID
 ProgramBar (
-  IN UINT64            Base,
-  IN PCI_RESOURCE_NODE *Node
+  IN UINT64             Base,
+  IN PCI_RESOURCE_NODE  *Node
   );
 
 /**
@@ -314,8 +328,8 @@ ProgramBar (
 **/
 EFI_STATUS
 ProgramVfBar (
-  IN UINT64            Base,
-  IN PCI_RESOURCE_NODE *Node
+  IN UINT64             Base,
+  IN PCI_RESOURCE_NODE  *Node
   );
 
 /**
@@ -327,8 +341,8 @@ ProgramVfBar (
 **/
 VOID
 ProgramPpbApperture (
-  IN UINT64            Base,
-  IN PCI_RESOURCE_NODE *Node
+  IN UINT64             Base,
+  IN PCI_RESOURCE_NODE  *Node
   );
 
 /**
@@ -341,9 +355,9 @@ ProgramPpbApperture (
 **/
 VOID
 ProgramUpstreamBridgeForRom (
-  IN PCI_IO_DEVICE   *PciDevice,
-  IN UINT32          OptionRomBase,
-  IN BOOLEAN         Enable
+  IN PCI_IO_DEVICE  *PciDevice,
+  IN UINT32         OptionRomBase,
+  IN BOOLEAN        Enable
   );
 
 /**
@@ -357,7 +371,7 @@ ProgramUpstreamBridgeForRom (
 **/
 BOOLEAN
 ResourceRequestExisted (
-  IN PCI_RESOURCE_NODE    *Bridge
+  IN PCI_RESOURCE_NODE  *Bridge
   );
 
 /**
@@ -370,8 +384,8 @@ ResourceRequestExisted (
 **/
 VOID
 InitializeResourcePool (
-  IN OUT PCI_RESOURCE_NODE   *ResourcePool,
-  IN     PCI_BAR_TYPE        ResourceType
+  IN OUT PCI_RESOURCE_NODE  *ResourcePool,
+  IN     PCI_BAR_TYPE       ResourceType
   );
 
 /**
@@ -382,7 +396,7 @@ InitializeResourcePool (
 **/
 VOID
 DestroyResourceTree (
-  IN PCI_RESOURCE_NODE *Bridge
+  IN PCI_RESOURCE_NODE  *Bridge
   );
 
 /**
@@ -398,12 +412,12 @@ DestroyResourceTree (
 **/
 VOID
 ResourcePaddingForCardBusBridge (
-  IN PCI_IO_DEVICE        *PciDev,
-  IN PCI_RESOURCE_NODE    *IoNode,
-  IN PCI_RESOURCE_NODE    *Mem32Node,
-  IN PCI_RESOURCE_NODE    *PMem32Node,
-  IN PCI_RESOURCE_NODE    *Mem64Node,
-  IN PCI_RESOURCE_NODE    *PMem64Node
+  IN PCI_IO_DEVICE      *PciDev,
+  IN PCI_RESOURCE_NODE  *IoNode,
+  IN PCI_RESOURCE_NODE  *Mem32Node,
+  IN PCI_RESOURCE_NODE  *PMem32Node,
+  IN PCI_RESOURCE_NODE  *Mem64Node,
+  IN PCI_RESOURCE_NODE  *PMem64Node
   );
 
 /**
@@ -415,8 +429,8 @@ ResourcePaddingForCardBusBridge (
 **/
 VOID
 ProgramP2C (
-  IN UINT64            Base,
-  IN PCI_RESOURCE_NODE *Node
+  IN UINT64             Base,
+  IN PCI_RESOURCE_NODE  *Node
   );
 
 /**
@@ -432,12 +446,12 @@ ProgramP2C (
 **/
 VOID
 ApplyResourcePadding (
-  IN PCI_IO_DEVICE         *PciDev,
-  IN PCI_RESOURCE_NODE     *IoNode,
-  IN PCI_RESOURCE_NODE     *Mem32Node,
-  IN PCI_RESOURCE_NODE     *PMem32Node,
-  IN PCI_RESOURCE_NODE     *Mem64Node,
-  IN PCI_RESOURCE_NODE     *PMem64Node
+  IN PCI_IO_DEVICE      *PciDev,
+  IN PCI_RESOURCE_NODE  *IoNode,
+  IN PCI_RESOURCE_NODE  *Mem32Node,
+  IN PCI_RESOURCE_NODE  *PMem32Node,
+  IN PCI_RESOURCE_NODE  *Mem64Node,
+  IN PCI_RESOURCE_NODE  *PMem64Node
   );
 
 /**
@@ -450,7 +464,5 @@ ApplyResourcePadding (
 **/
 VOID
 GetResourcePaddingPpb (
-  IN  PCI_IO_DEVICE                  *PciIoDevice
+  IN  PCI_IO_DEVICE  *PciIoDevice
   );
-
-#endif

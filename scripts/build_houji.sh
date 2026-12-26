@@ -8,7 +8,7 @@ CLO_WORK="${CLO_WORK:-${BUILD_DIR}/clo_work/edk2}"
 OUT_DIR="${OUT_DIR:-${REPO_WIN}/output}"
 CLEAN_BUILD="${CLEAN_BUILD:-1}"
 TARGET_DEVICE="${TARGET_DEVICE:-xiaomi-houji}"
-TOOLCHAIN="CLANG35"
+TOOLCHAIN="CLANGDWARF"
 CLANG_BIN="${CLANG_BIN:-/usr/bin/}"
 
 mkdir -p "${BUILD_DIR}" "${OUT_DIR}"
@@ -109,9 +109,7 @@ export PACKAGES_PATH="${CLO_WORK}:${CLO_WORK}/Platforms:${CLO_WORK}/Silicon/QC/S
 export EDK_TOOLS_PATH="${CLO_WORK}/BaseTools"
 export PATH="${CLO_WORK}/BaseTools/BinWrappers/PosixLike:${CLANG_BIN%/}:${PATH}"
 export CLANG_BIN
-export CLANG35_BIN="${CLANG_BIN}"
-export CLANG35_DLL=""
-export CLANG_HOST_BIN="${CLANG_BIN}"
+export CLANGDWARF_BIN="${CLANG_BIN}"
 
 if [ "${CLEAN_BUILD}" -eq 1 ]; then
     rm -rf "${CLO_WORK}/Build/HoujiPkg"

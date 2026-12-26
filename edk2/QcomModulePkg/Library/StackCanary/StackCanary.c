@@ -30,7 +30,7 @@
 #include <Library/StackCanary.h>
 #include <Protocol/EFIRng.h>
 
-UINTN __stack_chk_guard = 0xc0c0c0c0;
+extern UINTN __stack_chk_guard;
 
 VOID StackGuardChkSetup (VOID)
 {
@@ -57,20 +57,4 @@ VOID StackGuardChkSetup (VOID)
             Status));
     return;
   }
-}
-
-/*
- * Callback if stack cananry is corrupted
- */
-void
-__stack_chk_fail (void)
-{
-  volatile UINT32 i = 1;
-  /*
-   * Loop forever in case of stack overflow. Avoid
-   * calling into another api in case of stack corruption/overflow
-   */
-  DEBUG ((EFI_D_ERROR, "Error: Stack Smashing Detected. Halting...\n"));
-  while (i)
-    ;
 }
