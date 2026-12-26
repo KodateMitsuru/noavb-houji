@@ -119,7 +119,40 @@ InvalidateDataCacheRange (
   IN      UINTN                     Length
   )
 {
-  CacheRangeOperation(Address, Length, ArmInvalidateDataCacheEntryByMVA,
-    ArmDataCacheLineLength ());
+  UINTN  LineLength;
+  UINTN  Mask;
+  UINTN  Start;
+  UINTN  End;
+
+  if (Length == 0) {
+    return Address;
+  }
+
+  LineLength = ArmDataCacheLineLength ();
+  Mask = LineLength - 1;
+  Start = (UINTN)Address;
+  End = Start + Length;
+
+  // Use clean+invalidate on unaligned head/tail lines so adjacent dirty data
+  // sharing a cache line is never silently discarded on non-coherent silicon.
+  if ((Start & Mask) != 0) {
+    Start &= ~Mask;
+    ArmCleanInvalidateDataCacheEntryByMVA (Start);
+    Start += LineLength;
+  }
+
+  if (Start < End) {
+    if ((End & Mask) != 0) {
+      End &= ~Mask;
+      ArmCleanInvalidateDataCacheEntryByMVA (End);
+    }
+
+    while (Start < End) {
+      ArmInvalidateDataCacheEntryByMVA (Start);
+      Start += LineLength;
+    }
+  }
+
+  ArmDataSynchronizationBarrier ();
   return Address;
 }

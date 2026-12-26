@@ -396,14 +396,23 @@ GicV3DxeInitialize (
   for (Index = 0; Index < mGicNumInterrupts; Index++) {
     GicV3DisableInterruptSource (&gHardwareInterruptV3Protocol, Index);
 
-    // Set Priority
+    // Set Priority: in native GICv3 mode (ARE=1), SGIs/PPIs (0..31) live in
+    // the Redistributor SGI_base frame rather than GICD_IPRIORITYR.
     RegOffset = Index / 4;
     RegShift = (Index % 4) * 8;
-    MmioAndThenOr32 (
-      mGicDistributorBase + ARM_GIC_ICDIPR + (4 * RegOffset),
-      ~(0xff << RegShift),
-      ARM_GIC_DEFAULT_PRIORITY << RegShift
-      );
+    if (!FeaturePcdGet (PcdArmGicV3WithV2Legacy) && (Index < 32)) {
+      MmioAndThenOr32 (
+        mGicRedistributorsBase + ARM_GICR_CTLR_FRAME_SIZE + ARM_GIC_ICDIPR + (4 * RegOffset),
+        ~(0xff << RegShift),
+        ARM_GIC_DEFAULT_PRIORITY << RegShift
+        );
+    } else {
+      MmioAndThenOr32 (
+        mGicDistributorBase + ARM_GIC_ICDIPR + (4 * RegOffset),
+        ~(0xff << RegShift),
+        ARM_GIC_DEFAULT_PRIORITY << RegShift
+        );
+    }
   }
 
   // Targets the interrupts to the Primary Cpu
