@@ -807,7 +807,7 @@
 -        gEfiNvme0Guid
 -	gVirtioMmioTransportGuid
 +	gEfiNvme0Guid
-+	gPakalaAblFdtHobGuid
++	gHoujiAblFdtHobGuid
  
  [Protocols]
  	gEfiSimpleTextInputExProtocolGuid

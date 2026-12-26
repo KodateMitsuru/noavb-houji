@@ -2,7 +2,7 @@
   Minimal platform boot manager for the NoAVB Stage 2 payload.
   Boots the LinuxLoader application embedded in the Stage 2 FV.
 
-  Copyright (c) 2026 noavb-houji14 contributors
+  Copyright (c) 2026 KodateMitsuru
   SPDX-License-Identifier: GPL-3.0-or-later
 **/
 

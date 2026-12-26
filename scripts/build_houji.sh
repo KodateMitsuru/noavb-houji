@@ -33,11 +33,20 @@ fi
 echo "[1/5] Building NoAVB OTA bridge LKM blob..."
 LKM_KO="${REPO_WIN}/build/ko/noavb_houji_ota_android14-6.1.ko"
 LKM_HDR_DST="${REPO_WIN}/src_overlay/Platforms/QcomModulePkg/Library/BootLib/NoAvbLkmBlob.h"
+LKM_REBUILD=0
 if [ ! -f "${LKM_KO}" ] || \
-   [ "${REPO_WIN}/kernel/noavb_houji_ota.c" -nt "${LKM_KO}" ] || \
-   [ "${REPO_WIN}/kernel/Makefile" -nt "${LKM_KO}" ] || \
    [ "${REPO_WIN}/tools/patch_module_vermagic.py" -nt "${LKM_KO}" ] || \
    [ "${REPO_WIN}/scripts/build_kernel_module.sh" -nt "${LKM_KO}" ]; then
+    LKM_REBUILD=1
+else
+    for kf in "${REPO_WIN}"/kernel/*; do
+        if [ "${kf}" -nt "${LKM_KO}" ]; then
+            LKM_REBUILD=1
+            break
+        fi
+    done
+fi
+if [ "${LKM_REBUILD}" -eq 1 ]; then
     bash "${REPO_WIN}/scripts/build_kernel_module.sh"
 fi
 mkdir -p "${BUILD_DIR}" "$(dirname "${LKM_HDR_DST}")"

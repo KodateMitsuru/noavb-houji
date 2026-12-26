@@ -1030,7 +1030,7 @@
 +
 +  HeaderLen = AsciiSPrint (
 +      HeaderBuf, sizeof (HeaderBuf),
-+      "=== Pakala MU_RING_LOG (slot=%u, stage=%a, total=%u, bytes=%u, wrapped=%u) ===\n",
++      "=== Houji RING_LOG (slot=%u, stage=%a, total=%u, bytes=%u, wrapped=%u) ===\n",
 +      Slot,
 +      (StageTag != NULL) ? StageTag : "unknown",
 +      TotalWritten,
@@ -1222,7 +1222,7 @@
 +      ReconstructMuRingLog (PrevRing, PayloadBuf, &PayloadLen, &PrevTotal, &PrevWrapped);
 +      HeaderLen = AsciiSPrint (
 +          HeaderBuf, sizeof (HeaderBuf),
-+          "=== Pakala PREV MU_RING_LOG (total=%u, bytes=%u, wrapped=%u) ===\n",
++          "=== Houji PREV RING_LOG (total=%u, bytes=%u, wrapped=%u) ===\n",
 +          PrevTotal, (UINT32)PayloadLen, PrevWrapped ? 1U : 0U);
 +      if (HeaderLen >= LOGFS_HEADER_MAX_BYTES) {
 +        HeaderLen = LOGFS_HEADER_MAX_BYTES - 1U;
@@ -1262,7 +1262,7 @@
 +                                  PayloadBuf, &PayloadLen);
 +        HeaderLen = AsciiSPrint (
 +            HeaderBuf, sizeof (HeaderBuf),
-+            "=== Pakala KERNEL RAMOOPS CONSOLE (slot=%u, bytes=%u, start=%u) ===\n",
++            "=== Houji KERNEL RAMOOPS CONSOLE (slot=%u, bytes=%u, start=%u) ===\n",
 +            KSlot, (UINT32)PayloadLen, ConsoleBuf->Start);
 +        if (HeaderLen >= LOGFS_HEADER_MAX_BYTES) {
 +          HeaderLen = LOGFS_HEADER_MAX_BYTES - 1U;
@@ -1291,7 +1291,7 @@
 +        Compressed = (PayloadLen > 0 && PayloadBuf[0] == 0x78) ? 1U : 0U;
 +        HeaderLen = AsciiSPrint (
 +            HeaderBuf, sizeof (HeaderBuf),
-+            "=== Pakala KERNEL RAMOOPS PANIC (rec=%d, bytes=%u, compressed=%u) ===\n",
++            "=== Houji KERNEL RAMOOPS PANIC (rec=%d, bytes=%u, compressed=%u) ===\n",
 +            LastPanicIdx, (UINT32)PayloadLen, Compressed);
 +        if (HeaderLen >= LOGFS_HEADER_MAX_BYTES) {
 +          HeaderLen = LOGFS_HEADER_MAX_BYTES - 1U;

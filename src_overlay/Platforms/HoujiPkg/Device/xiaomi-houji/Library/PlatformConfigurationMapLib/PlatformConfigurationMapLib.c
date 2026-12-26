@@ -1,7 +1,7 @@
 #include <Library/BaseLib.h>
 #include <Library/PlatformConfigurationMapLib.h>
 
-/* Values aligned with houji uefiplat.cfg (OS3.0.307) for the initial PoC scaffold. */
+/* Values aligned with houji uefiplat.cfg. */
 static CONFIGURATION_DESCRIPTOR_EX gDeviceConfigurationDescriptorEx[] = {
     {"AllowNonPersistentVarsInRetail", 0x1},
     {"DDRInfoNotifyFlag", 0x0},

@@ -26,8 +26,8 @@
   gEmbeddedTokenSpaceGuid.PcdInterruptBaseAddress|0x09bc0000
   gEmbeddedTokenSpaceGuid.PcdPrePiCpuIoSize|44
 
-  gHoujiPkgTokenSpaceGuid.PcdSmbiosProcessorModel|"Snapdragon (TM) 8 Elite Gen5"
-  gHoujiPkgTokenSpaceGuid.PcdSmbiosProcessorRetailModel|"SM8850"
+  gHoujiPkgTokenSpaceGuid.PcdSmbiosProcessorModel|"Snapdragon (TM) 8 Gen 3"
+  gHoujiPkgTokenSpaceGuid.PcdSmbiosProcessorRetailModel|"SM8650"
 
   gArmPlatformTokenSpaceGuid.PcdCoreCount|8
   gArmPlatformTokenSpaceGuid.PcdClusterCount|2

@@ -1,6 +1,6 @@
 # Kernel module: `noavb_houji_ota`
 
-Source: [kernel/noavb_houji_ota.c](file:///home/admin/Projects/noavb-houji14/kernel/noavb_houji_ota.c)
+Source: [kernel/](../kernel/) (`main.c`, `blk_io.c`, `boot_trailing.c`, `bl_baseline.c`, `lun4_gpt.c`, `hooks.c`, `sim_ota.c`, `noavb_houji_internal.h`)
 Build target: Xiaomi 14 (`houji`), Android 14-6.1 KMI, built against
 `/opt/ddk/kdir/android14-6.1` with `/opt/ddk/clang/clang-r487747c`.
 

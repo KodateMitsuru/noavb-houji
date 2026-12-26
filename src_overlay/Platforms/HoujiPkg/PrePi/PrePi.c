@@ -228,7 +228,7 @@ PrePiMain (
     PatchXblCoreSecDtb ((FirmwareFdt != 0) ? FirmwareFdt : AblFdtAddr);
   }
 
-  BuildGuidDataHob (&gPakalaAblFdtHobGuid, &AblFdtAddr, sizeof (AblFdtAddr));
+  BuildGuidDataHob (&gHoujiAblFdtHobGuid, &AblFdtAddr, sizeof (AblFdtAddr));
 
   BuildStackHob (StacksBase, StacksSize);
 

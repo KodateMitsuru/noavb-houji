@@ -1,5 +1,5 @@
 /*
- * Read-only trailing boot image loader for noavb-houji14 Stage 2.
+ * Read-only trailing boot image loader for noavb-houji Stage 2.
  * SPDX-License-Identifier: BSD-2-Clause-Patent
  */
 

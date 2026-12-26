@@ -1,4 +1,4 @@
-# noavb-houji14
+# noavb-houji
 
 Xiaomi 14 (`houji` / SM8650) two-stage NO_AVB boot chain and kernel-level OTA
 protection, verified on real silicon with **OS4.0.2.0.XNCCNXM** (Android 17,
@@ -46,7 +46,7 @@ GKI `6.1.157-android14-11-g14047afecd8b-ab16012876`).
 | `src_overlay/Platforms/QcomModulePkg/` | Pure project additions only (`TrailingBoot.[ch]`, `HoujiOemRot.h`, `fdtcompat.h`, auto-generated `NoAvbLkmBlob.h`) |
 | `edk2/` | Vendored CLO/AOSP EDK2 baseline (`KERNEL.PLATFORM.4.0.r1-15000-kernel.0`) with CLO `QcomModulePkg`; no Project Mu/WOA platform code |
 | `src_overlay/patches/` | 6 focused patches (`0001`–`0006`) against CLO `KERNEL.PLATFORM.4.0.r1-15000-kernel.0` baseline (Fastboot/UI decoupled) |
-| `kernel/noavb_houji_ota.c` | Standalone LKM for LUN4/boot/abl virtualization and OTA protection |
+| `kernel/` | Standalone LKM (`noavb_houji_ota.ko`) for LUN4/boot/abl virtualization and OTA protection |
 | `scripts/build_houji.sh` | Self-contained CLO-only build: builds `noavb_houji_ota.ko`, embeds blob, applies patch, builds `uefi_houji_nosb_v4.img` |
 | `scripts/build_kernel_module.sh` | Builds LKM against `/opt/ddk` `android14-6.1` |
 | `tools/pack_noavb_boot.py` | Packs Stage 2 front + `HBL1` stock ABL baseline + trailing stock `boot.img` + `PABT` metadata |

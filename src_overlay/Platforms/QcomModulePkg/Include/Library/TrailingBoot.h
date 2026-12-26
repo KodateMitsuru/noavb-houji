@@ -1,5 +1,5 @@
 /*
- * Read-only trailing boot metadata & loader definitions for noavb-houji14.
+ * Read-only trailing boot metadata & loader definitions for noavb-houji.
  * SPDX-License-Identifier: BSD-2-Clause-Patent
  */
 

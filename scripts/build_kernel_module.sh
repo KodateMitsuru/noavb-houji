@@ -12,6 +12,8 @@ test -f "${KDIR}/Makefile" || { echo "missing KDIR: ${KDIR}" >&2; exit 1; }
 test -x "${DDK_CLANG}/bin/clang" || { echo "missing DDK clang: ${DDK_CLANG}/bin/clang" >&2; exit 1; }
 
 mkdir -p "${STAGE}" "${ROOT}/build/ko"
+find "${STAGE}" -maxdepth 1 -type l ! -exec test -e {} \; -delete
+rm -f "${STAGE}/noavb_houji_ota.c" "${STAGE}/.noavb_houji_ota.o.cmd"
 for f in "${ROOT}"/kernel/*; do
   ln -sfn "${f}" "${STAGE}/$(basename "${f}")"
 done

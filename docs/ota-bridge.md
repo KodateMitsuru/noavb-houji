@@ -1,4 +1,4 @@
-# OTA handling on houji14
+# OTA handling on houji
 
 OTA compatibility is handled entirely inside the kernel by
 `noavb_houji_ota.ko`—there is no userspace `update_engine` shim, no

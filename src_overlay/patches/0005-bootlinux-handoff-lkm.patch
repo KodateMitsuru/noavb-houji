@@ -252,7 +252,7 @@
 +  }
 +  mStockAblProbed = TRUE;
 +
-+  GuidHob = GetFirstGuidHob (&gPakalaAblFdtHobGuid);
++  GuidHob = GetFirstGuidHob (&gHoujiAblFdtHobGuid);
 +  if (GuidHob == NULL || GET_GUID_HOB_DATA_SIZE (GuidHob) < sizeof (UINT64)) {
 +    DEBUG ((EFI_D_WARN, "StockABL: FDT HOB not found\n"));
 +    return;
@@ -1108,7 +1108,7 @@
  
 +STATIC VOID
 +__attribute__((unused))
-+AddPakalaRamoopsReservedMemory (IN VOID *Fdt)
++AddHoujiRamoopsReservedMemory (IN VOID *Fdt)
 +{
 +  INT32 Ret;
 +  INT32 ResvOff;
@@ -1172,11 +1172,11 @@
 +    goto PackOut;
 +  }
 +
-+  NodeOff = fdt_path_offset (Fdt, "/reserved-memory/pakala_ramoops@f3000000");
++  NodeOff = fdt_path_offset (Fdt, "/reserved-memory/houji_ramoops@f3000000");
 +  if (NodeOff < 0) {
-+    NodeOff = fdt_add_subnode (Fdt, ResvOff, "pakala_ramoops@f3000000");
++    NodeOff = fdt_add_subnode (Fdt, ResvOff, "houji_ramoops@f3000000");
 +    if (NodeOff < 0) {
-+      DEBUG ((EFI_D_ERROR, "BootLinux: add pakala_ramoops failed: %d\n", NodeOff));
++      DEBUG ((EFI_D_ERROR, "BootLinux: add houji_ramoops failed: %d\n", NodeOff));
 +      goto PackOut;
 +    }
 +  }
@@ -1188,9 +1188,9 @@
 +    Ret = fdt_setprop (Fdt, NodeOff, "no-map", NULL, 0);
 +  }
 +  if (Ret != 0) {
-+    DEBUG ((EFI_D_ERROR, "BootLinux: set pakala_ramoops props failed: %d\n", Ret));
++    DEBUG ((EFI_D_ERROR, "BootLinux: set houji_ramoops props failed: %d\n", Ret));
 +  } else {
-+    DEBUG ((EFI_D_WARN, "BootLinux: reserved-memory pakala_ramoops@f3000000 (2 MiB) updated\n"));
++    DEBUG ((EFI_D_WARN, "BootLinux: reserved-memory houji_ramoops@f3000000 (2 MiB) updated\n"));
 +  }
 +
 +PackOut:
