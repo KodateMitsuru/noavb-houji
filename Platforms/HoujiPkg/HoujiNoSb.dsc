@@ -111,7 +111,7 @@
       DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
       DevicePathLib|MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.inf
       HobLib|MdePkg/Library/DxeHobLib/DxeHobLib.inf
-      PerformanceLib|MdeModulePkg/Library/DxePerformanceLib/DxePerformanceLib.inf
+      PerformanceLib|MdePkg/Library/BasePerformanceLibNull/BasePerformanceLibNull.inf
       DebugPrintErrorLevelLib|MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
       FdtLib|QcomModulePkg/Library/FdtLib/FdtLib.inf
       LibUfdt|QcomModulePkg/Library/LibUfdt/LibUfdt.inf
