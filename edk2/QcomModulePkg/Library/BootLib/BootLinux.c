@@ -4615,7 +4615,7 @@ BootLinux (BootInfo *Info)
 
   if ((Status != EFI_SUCCESS) ||
       (KernIntf == NULL)) {
-    DEBUG ((EFI_D_WARN,
+    DEBUG ((EFI_D_VERBOSE,
             "BootLinux: EFI_KERNEL_PROTOCOL unavailable (%r), proceeding without thread stack flush\n",
             Status));
     KernIntf = NULL;

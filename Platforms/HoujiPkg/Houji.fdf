@@ -40,12 +40,7 @@ READ_LOCK_STATUS   = TRUE
 
   !include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/APRIORI.inc
   INF HoujiPkg/Driver/SimpleFbDxe/SimpleFbDxe.inf
-  INF HoujiPkg/Driver/RamPartitionDxe/RamPartitionDxe.inf
   !include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/DXE.inc
-
-  # DT
-  INF EmbeddedPkg/Drivers/DtPlatformDxe/DtPlatformDxe.inf
-
 
   INF ArmPkg/Drivers/CpuDxe/CpuDxe.inf
   INF ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf
@@ -95,15 +90,6 @@ READ_LOCK_CAP      = TRUE
 READ_LOCK_STATUS   = TRUE
 
   INF HoujiPkg/PrePi/PeiUniCore.inf
-
-  FILE FREEFORM = dde58710-41cd-4306-dbfb-3fa90bb1d2dd {
-    SECTION UI = "uefiplat.cfg"
-    SECTION RAW = $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Binaries/RawFiles/uefiplat.cfg
-  }
-
-  FILE FREEFORM = 8E1D3A4B-5C6F-4A7B-9C8D-0E1F2A3B4C5D {
-    SECTION RAW = $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Binaries/RawFiles/XBLCore.te
-  }
 
   FILE FV_IMAGE = 9E21FD93-9C72-4c15-8C4B-E77F1DB2D792 {
     SECTION GUIDED EE4E5898-3914-4259-9D6E-DC7BD79403CF PROCESSING_REQUIRED = TRUE {

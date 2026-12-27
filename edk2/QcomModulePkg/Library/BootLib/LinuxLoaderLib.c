@@ -510,7 +510,7 @@ ReadWriteDeviceInfo (vb_device_state_op_t Mode, void *DevInfo, UINT32 Sz)
   Status = gBS->LocateProtocol (&gEfiQcomVerifiedBootProtocolGuid, NULL,
                                 (VOID **)&VbIntf);
   if (Status != EFI_SUCCESS) {
-    DEBUG ((EFI_D_ERROR, "Unable to locate VB protocol: %r\n", Status));
+    DEBUG ((EFI_D_VERBOSE, "Unable to locate VB protocol: %r\n", Status));
     return Status;
   }
 
@@ -786,7 +786,7 @@ ResetDeviceState (VOID)
   Status = gBS->LocateProtocol (&gEfiQcomVerifiedBootProtocolGuid, NULL,
                                 (VOID **)&VbIntf);
   if (Status != EFI_SUCCESS) {
-    DEBUG ((EFI_D_ERROR, "Unable to locate VB protocol: %r\n", Status));
+    DEBUG ((EFI_D_VERBOSE, "Unable to locate VB protocol: %r\n", Status));
     return Status;
   }
 

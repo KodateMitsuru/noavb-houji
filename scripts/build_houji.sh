@@ -24,13 +24,6 @@ done
 
 echo "Using LLVM toolchain: $("${CLANG_BIN%/}/clang" --version | head -n 1)"
 
-XBLCORE_TE="${REPO_WIN}/Platforms/HoujiPkg/Device/xiaomi-houji/Binaries/RawFiles/XBLCore.te"
-XBLCORE_SHA256="fb4aaf15c5c725ee6c003d68179f31688ba88dd9907577d7dce64f5051778d23"
-if [ ! -f "${XBLCORE_TE}" ] || ! printf '%s  %s\n' "${XBLCORE_SHA256}" "${XBLCORE_TE}" | sha256sum -c - >/dev/null 2>&1; then
-    echo "ERROR: XBLCore.te fingerprint mismatch (expected ${XBLCORE_SHA256})" >&2
-    exit 1
-fi
-
 echo "[1/5] Building NoAVB OTA bridge LKM..."
 LKM_KO="${REPO_WIN}/build/ko/noavb_houji_ota_android14-6.1.ko"
 LKM_HDR_DST="${CLO_WORK}/QcomModulePkg/Library/BootLib/NoAvbLkmBlob.h"

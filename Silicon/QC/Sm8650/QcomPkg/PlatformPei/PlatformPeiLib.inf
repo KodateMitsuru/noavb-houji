@@ -38,11 +38,6 @@
   MemoryAllocationLib
   MemoryMapHelperLib
   SerialPortLib
-  SecProtocolFinderLib
-
-[Guids]
-  gEfiSchedIntfGuid
-  gEfiSecDtbGuid
 
 [FixedPcd]
   gArmTokenSpaceGuid.PcdFvSize

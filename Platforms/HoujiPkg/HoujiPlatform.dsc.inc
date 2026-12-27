@@ -317,9 +317,6 @@
   MemoryMapHelperLib|HoujiPkg/Library/MemoryMapHelperSecLib/MemoryMapHelperSecLib.inf
   ConfigurationMapHelperLib|HoujiPkg/Library/ConfigurationMapHelperSecLib/ConfigurationMapHelperSecLib.inf
   SmemSecLib|HoujiPkg/Library/SmemSecLib/SmemSecLib.inf
-## Patch: A finder lib to get protocol address
-  SecProtocolFinderLib|HoujiPkg/Library/SecProtocolFinderLib/SecProtocolFinderLib.inf
-##
 
 [LibraryClasses.common.DXE_CORE]
   DxeCoreEntryPoint|MdePkg/Library/DxeCoreEntryPoint/DxeCoreEntryPoint.inf
