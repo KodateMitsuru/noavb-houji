@@ -153,7 +153,6 @@
 
   # ARM Architectural Libraries
   CacheMaintenanceLib|ArmPkg/Library/ArmCacheMaintenanceLib/ArmCacheMaintenanceLib.inf
-  DefaultExceptionHandlerLib|HoujiPkg/Library/DefaultExceptionHandlerLib/DefaultExceptionHandlerLib.inf
   CpuExceptionHandlerLib|UefiCpuPkg/Library/CpuExceptionHandlerLib/DxeCpuExceptionHandlerLib.inf
   ArmSmcLib|MdePkg/Library/ArmSmcLib/ArmSmcLib.inf
   ArmMonitorLib|ArmPkg/Library/ArmMonitorLib/ArmMonitorLib.inf
@@ -237,9 +236,6 @@
   CustomizedDisplayLib|MdeModulePkg/Library/CustomizedDisplayLib/CustomizedDisplayLib.inf
   FrameBufferBltLib|MdeModulePkg/Library/FrameBufferBltLib/FrameBufferBltLib.inf
 
-  
-  
-  MemoryTypeInfoSecVarCheckLib|HoujiPkg/Library/MemoryTypeInfoSecVarCheckLib/MemoryTypeInfoSecVarCheckLib.inf
   ResetUtilityLib|MdeModulePkg/Library/ResetUtilityLib/ResetUtilityLib.inf
   ResetSystemLib|ArmPkg/Library/ArmPsciResetSystemLib/ArmPsciResetSystemLib.inf
   StackCheckLib|MdePkg/Library/StackCheckLibNull/StackCheckLibNull.inf
@@ -290,19 +286,6 @@
 
   MemoryMapHelperLib|HoujiPkg/Library/MemoryMapHelperSecLib/MemoryMapHelperSecLib.inf
   ConfigurationMapHelperLib|HoujiPkg/Library/ConfigurationMapHelperSecLib/ConfigurationMapHelperSecLib.inf
-  ShLib|HoujiPkg/Library/ShLib/ShLib.inf
-  UefiCfgLib|HoujiPkg/Library/UefiCfgLib/UefiCfgLib.inf
-
-
-  # Services tables/Entry points
-
-
-  
-  
-  UfsInfoLib|HoujiPkg/Library/UfsInfoLib/UfsInfoLib.inf
-
-
-  
 
 [LibraryClasses.common.PEIM, LibraryClasses.common.PEI_CORE]
   BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
@@ -316,7 +299,6 @@
   PrePiHobListPointerLib|ArmPlatformPkg/Library/PrePiHobListPointerLib/PrePiHobListPointerLib.inf
   MemoryMapHelperLib|HoujiPkg/Library/MemoryMapHelperSecLib/MemoryMapHelperSecLib.inf
   ConfigurationMapHelperLib|HoujiPkg/Library/ConfigurationMapHelperSecLib/ConfigurationMapHelperSecLib.inf
-  SmemSecLib|HoujiPkg/Library/SmemSecLib/SmemSecLib.inf
 
 [LibraryClasses.common.DXE_CORE]
   DxeCoreEntryPoint|MdePkg/Library/DxeCoreEntryPoint/DxeCoreEntryPoint.inf

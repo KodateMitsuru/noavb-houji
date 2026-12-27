@@ -1,5 +1,4 @@
 [Components.common]
-  $(PACKAGE_NAME)/Driver/NoAvbClockStub/NoAvbClockStub.inf
   $(PACKAGE_NAME)/Driver/NoAvbBoardInfoDxe/NoAvbBoardInfoDxe.inf
   $(PACKAGE_NAME)/Driver/NoAvbSmciDxe/NoAvbSmciDxe.inf
   EmbeddedPkg/EmbeddedMonotonicCounter/EmbeddedMonotonicCounter.inf

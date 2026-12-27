@@ -1,4 +1,3 @@
-  INF $(PACKAGE_NAME)/Driver/NoAvbClockStub/NoAvbClockStub.inf
   INF $(PACKAGE_NAME)/Driver/NoAvbBoardInfoDxe/NoAvbBoardInfoDxe.inf
   INF $(PACKAGE_NAME)/Driver/NoAvbSmciDxe/NoAvbSmciDxe.inf
   INF EmbeddedPkg/EmbeddedMonotonicCounter/EmbeddedMonotonicCounter.inf

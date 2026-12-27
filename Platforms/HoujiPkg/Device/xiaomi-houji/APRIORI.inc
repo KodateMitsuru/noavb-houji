@@ -1,6 +1,5 @@
 APRIORI DXE {
   INF MdeModulePkg/Core/Dxe/DxeMain.inf
-  INF $(PACKAGE_NAME)/Driver/NoAvbClockStub/NoAvbClockStub.inf
   INF MdeModulePkg/Universal/ReportStatusCodeRouter/RuntimeDxe/ReportStatusCodeRouterRuntimeDxe.inf
   INF MdeModulePkg/Universal/StatusCodeHandler/RuntimeDxe/StatusCodeHandlerRuntimeDxe.inf
   INF MdeModulePkg/Core/RuntimeDxe/RuntimeDxe.inf
