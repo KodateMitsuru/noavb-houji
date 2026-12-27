@@ -1031,7 +1031,6 @@ IsMdtpActive (BOOLEAN *MdtpActive)
 #define LOGFS_MU_RING_LOG_CAPACITY  0xFFF0U
 #define LOGFS_FASTBOOT_DIR          L"FASTBOOT"
 #define LOGFS_INDEX_FILE            L"INDEX.TXT"
-#define LOGFS_SLOT_NAME_FMT         L"FBLOG%u.TXT"
 #define LOGFS_PREVLOG_FILE          L"PREVLOG.TXT"
 #define LOGFS_MAX_SLOTS             8U
 #define LOGFS_MIN_FREE_RESERVE      (1024ULL * 1024ULL)
@@ -1066,7 +1065,6 @@ typedef struct {
 } RAMOOPS_PERSISTENT_BUFFER;
 
 STATIC BOOLEAN mLogFsFlushing = FALSE;
-STATIC INT32   mLogFsBootSlot = -1;
 STATIC UINT32  mLogFsLastTotalWritten = 0;
 
 STATIC EFI_STATUS
@@ -1351,19 +1349,13 @@ FlushMuRingLogToLogFs (IN CONST CHAR8 *StageTag OPTIONAL)
   BOOLEAN IntState;
   EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs = NULL;
   EFI_FILE_PROTOCOL *Root = NULL;
-  EFI_FILE_PROTOCOL *Dir = NULL;
   EFI_FILE_SYSTEM_INFO *FsInfo = NULL;
   UINTN FsInfoSize = 0;
   UINT64 FreeSpace = 0;
-  UINT32 Slot = 0;
-  BOOLEAN NeedUpdateIndex = FALSE;
   CHAR8 HeaderBuf[LOGFS_HEADER_MAX_BYTES];
   UINTN HeaderLen;
   UINT8 *WriteStart;
   UINTN TotalOut = 0;
-  CHAR16 SlotFileName[24];
-  CHAR8 IdxBuf[8];
-  UINTN IdxLen;
 
   if (gBS == NULL || mLogFsFlushing) {
     return EFI_SUCCESS;
@@ -1450,26 +1442,9 @@ FlushMuRingLogToLogFs (IN CONST CHAR8 *StageTag OPTIONAL)
   }
   FreeSpace = FsInfo->FreeSpace;
 
-  Status = Root->Open (Root, &Dir, LOGFS_FASTBOOT_DIR,
-                       EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE,
-                       EFI_FILE_DIRECTORY);
-  if (EFI_ERROR (Status) || Dir == NULL) {
-    goto Cleanup;
-  }
-
-  if (mLogFsBootSlot < 0) {
-    UINT32 LastSlot = LOGFS_MAX_SLOTS - 1U;
-    ReadLogFsLastSlot (Dir, LOGFS_MAX_SLOTS, &LastSlot);
-    Slot = (LastSlot + 1U) % LOGFS_MAX_SLOTS;
-    NeedUpdateIndex = TRUE;
-  } else {
-    Slot = (UINT32)mLogFsBootSlot;
-  }
-
   HeaderLen = AsciiSPrint (
       HeaderBuf, sizeof (HeaderBuf),
-      "=== Houji RING_LOG (slot=%u, stage=%a, total=%u, bytes=%u, wrapped=%u) ===\n",
-      Slot,
+      "=== Houji RING_LOG (stage=%a, total=%u, bytes=%u, wrapped=%u) ===\n",
       (StageTag != NULL) ? StageTag : "unknown",
       TotalWritten,
       (UINT32)PayloadLen,
@@ -1481,16 +1456,9 @@ FlushMuRingLogToLogFs (IN CONST CHAR8 *StageTag OPTIONAL)
   CopyMem (WriteStart, HeaderBuf, HeaderLen);
   TotalOut = HeaderLen + PayloadLen;
 
-  UnicodeSPrint (SlotFileName, sizeof (SlotFileName), LOGFS_SLOT_NAME_FMT, Slot);
-  Status = WriteTruncatedLogFsFile (Dir, SlotFileName, WriteStart, TotalOut, &FreeSpace);
+  /* Write Stage 2 ring log directly to logfs:\S2.TXT for `oem uefilog S2.TXT`. */
+  Status = WriteTruncatedLogFsFile (Root, L"S2.TXT", WriteStart, TotalOut, &FreeSpace);
   if (!EFI_ERROR (Status)) {
-    /* Also mirror to logfs root for `fastboot oem uefilog S2.TXT`. */
-    WriteTruncatedLogFsFile (Root, L"S2.TXT", WriteStart, TotalOut, &FreeSpace);
-    if (NeedUpdateIndex) {
-      IdxLen = AsciiSPrint (IdxBuf, sizeof (IdxBuf), "%u\n", Slot);
-      WriteTruncatedLogFsFile (Dir, LOGFS_INDEX_FILE, IdxBuf, IdxLen, &FreeSpace);
-    }
-    mLogFsBootSlot = (INT32)Slot;
     mLogFsLastTotalWritten = TotalWritten;
 
     if (StageTag != NULL &&
@@ -1501,10 +1469,6 @@ FlushMuRingLogToLogFs (IN CONST CHAR8 *StageTag OPTIONAL)
   }
 
 Cleanup:
-  if (Dir != NULL) {
-    Dir->Flush (Dir);
-    Dir->Close (Dir);
-  }
   if (Root != NULL) {
     Root->Flush (Root);
     Root->Close (Root);
@@ -1520,10 +1484,10 @@ Cleanup:
   if (EFI_ERROR (Status) && Status != EFI_NOT_FOUND) {
     DEBUG ((EFI_D_ERROR, "LogFs: FlushMuRingLogToLogFs(%a) failed: %r\n",
             (StageTag != NULL) ? StageTag : "unknown", Status));
-  } else if (!EFI_ERROR (Status) && NeedUpdateIndex && TotalOut > 0) {
+  } else if (!EFI_ERROR (Status) && TotalOut > 0) {
     DEBUG ((EFI_D_INFO,
-            "LogFs: saved MU_RING_LOG -> \\FASTBOOT\\FBLOG%u.TXT (%u bytes, stage=%a)\n",
-            Slot, (UINT32)TotalOut, (StageTag != NULL) ? StageTag : "unknown"));
+            "LogFs: saved Stage2 log -> \\S2.TXT (%u bytes, stage=%a)\n",
+            (UINT32)TotalOut, (StageTag != NULL) ? StageTag : "unknown"));
   }
 
   return Status;
