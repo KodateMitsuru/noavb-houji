@@ -95,7 +95,7 @@ int baseline_save_dirty_locked(int slot)
 	if (ret || front_end > BOOT_BASELINE_OFFSET) {
 		int other = 1 - slot;
 
-		pr_warn("noavb_houji_ota: boot_%c front payload_end=%llu overlaps baseline area at 0x%llx; copying stage2 front\n",
+		pr_warn("noavb_partition_redirect: boot_%c front payload_end=%llu overlaps baseline area at 0x%llx; copying stage2 front\n",
 			slot ? 'b' : 'a', front_end, BOOT_BASELINE_OFFSET);
 		if (!g_boot[other].bdev)
 			return -ENODEV;
@@ -105,7 +105,7 @@ int baseline_save_dirty_locked(int slot)
 
 			ret = parse_boot_header_at(g_boot[other].bdev, 0, &other_hv, &other_end);
 			if (ret || other_end > BOOT_BASELINE_OFFSET) {
-				pr_err("noavb_houji_ota: source boot_%c front invalid (%llu > %llu)\n",
+				pr_err("noavb_partition_redirect: source boot_%c front invalid (%llu > %llu)\n",
 				       other ? 'b' : 'a', other_end, BOOT_BASELINE_OFFSET);
 				return -EINVAL;
 			}
@@ -116,7 +116,7 @@ int baseline_save_dirty_locked(int slot)
 			return ret;
 		ret = parse_boot_header_at(g_boot[slot].bdev, 0, &front_hv, &front_end);
 		if (ret || front_end > BOOT_BASELINE_OFFSET) {
-			pr_err("noavb_houji_ota: boot_%c front still invalid after copy (%llu > %llu)\n",
+			pr_err("noavb_partition_redirect: boot_%c front still invalid after copy (%llu > %llu)\n",
 			       slot ? 'b' : 'a', front_end, BOOT_BASELINE_OFFSET);
 			return -ENOSPC;
 		}
@@ -135,7 +135,7 @@ int baseline_save_dirty_locked(int slot)
 
 			ret = measure_bl_target_size(&g_bl[i], slot, &sz);
 			if (ret) {
-				pr_err("noavb_houji_ota: %s_%c baseline size invalid: %d\n",
+				pr_err("noavb_partition_redirect: %s_%c baseline size invalid: %d\n",
 				       g_bl[i].name, slot ? 'b' : 'a', ret);
 				return ret;
 			}
@@ -154,7 +154,7 @@ int baseline_save_dirty_locked(int slot)
 		return 0;
 	baseline_compute_offsets(&bs);
 	if (bs.hdr.total_size > BOOT_BASELINE_SIZE) {
-		pr_err("noavb_houji_ota: baseline archive %u exceeds %llu\n",
+		pr_err("noavb_partition_redirect: baseline archive %u exceeds %llu\n",
 		       bs.hdr.total_size, BOOT_BASELINE_SIZE);
 		return -ENOSPC;
 	}
@@ -190,7 +190,7 @@ int baseline_save_dirty_locked(int slot)
 				done += n;
 			}
 			bs.hdr.crcs[i] = ~crc;
-			pr_info("noavb_houji_ota: saved %s_%c stock baseline (%u bytes crc=%08x)\n",
+			pr_info("noavb_partition_redirect: saved %s_%c stock baseline (%u bytes crc=%08x)\n",
 				g_bl[i].name, slot ? 'b' : 'a', sz, bs.hdr.crcs[i]);
 		} else if (old.valid && old.hdr.sizes[i] > 0) {
 			ret = phys_read(g_boot[slot].bdev,
@@ -232,7 +232,7 @@ int baseline_save_dirty_locked(int slot)
 			if (g_bl[i].dirty[slot])
 				g_bl[i].write_end[slot] = 0;
 		}
-		pr_info("noavb_houji_ota: boot_%c baseline archive updated (total=%u)\n",
+		pr_info("noavb_partition_redirect: boot_%c baseline archive updated (total=%u)\n",
 			slot ? 'b' : 'a', bs.hdr.total_size);
 	}
 out:
@@ -287,7 +287,7 @@ void baseline_load(int slot)
 			continue;
 		if (bs.offsets[i] + sz > BOOT_BASELINE_SIZE) {
 			kfree(buf);
-			pr_warn("noavb_houji_ota: baseline slot %d image %d out of range\n",
+			pr_warn("noavb_partition_redirect: baseline slot %d image %d out of range\n",
 				slot, i);
 			return;
 		}
@@ -305,7 +305,7 @@ void baseline_load(int slot)
 		}
 		if ((~crc) != bs.hdr.crcs[i]) {
 			kfree(buf);
-			pr_warn("noavb_houji_ota: baseline slot %d image %d crc mismatch (%08x/%08x)\n",
+			pr_warn("noavb_partition_redirect: baseline slot %d image %d crc mismatch (%08x/%08x)\n",
 				slot, i, ~crc, bs.hdr.crcs[i]);
 			return;
 		}
@@ -313,7 +313,7 @@ void baseline_load(int slot)
 	kfree(buf);
 	bs.valid = true;
 	g_baseline[slot] = bs;
-	pr_info("noavb_houji_ota: boot_%c baseline loaded (abl=%u)\n",
+	pr_info("noavb_partition_redirect: boot_%c baseline loaded (abl=%u)\n",
 		slot ? 'b' : 'a', bs.hdr.sizes[0]);
 }
 
@@ -334,11 +334,11 @@ int restore_bl_locked(int group_idx, int slot)
 	if (!ret)
 		ret = flush_bdev(g->bdev[slot]);
 	if (ret) {
-		pr_err("noavb_houji_ota: restore %s_%c from %s_%c failed: %d\n",
+		pr_err("noavb_partition_redirect: restore %s_%c from %s_%c failed: %d\n",
 		       g->name, slot ? 'b' : 'a', g->name, other ? 'b' : 'a', ret);
 		return ret;
 	}
-	pr_info("noavb_houji_ota: restored %s_%c from %s_%c (%lld bytes)\n",
+	pr_info("noavb_partition_redirect: restored %s_%c from %s_%c (%lld bytes)\n",
 		g->name, slot ? 'b' : 'a', g->name, other ? 'b' : 'a', len);
 	return 0;
 }
@@ -406,7 +406,7 @@ void finalize_work_fn(struct work_struct *work)
 	}
 	ret = finalize_all_pending();
 	if (ret)
-		pr_warn("noavb_houji_ota: deferred finalize failed: %d\n", ret);
+		pr_warn("noavb_partition_redirect: deferred finalize failed: %d\n", ret);
 }
 
 int bl_write_chunk(struct bl_group *g, int slot,

@@ -3390,7 +3390,7 @@ AppendNoAvbLkmOverlay (
   TExt = GetTimerCountms ();
 
   NewLoad = PrependModuleListLine (ModulesLoad, ModulesLoadLen,
-                                   "noavb_houji_ota.ko", &ModulesLoadLen);
+                                   "noavb_partition_redirect.ko", &ModulesLoadLen);
   if (NewLoad == NULL) {
     Status = EFI_OUT_OF_RESOURCES;
     goto out;
@@ -3400,7 +3400,7 @@ AppendNoAvbLkmOverlay (
   NewLoad = NULL;
 
   NewDep = AppendModuleListLine (ModulesDep, ModulesDepLen,
-                                 "/lib/modules/noavb_houji_ota.ko:", &ModulesDepLen);
+                                 "/lib/modules/noavb_partition_redirect.ko:", &ModulesDepLen);
   if (NewDep == NULL) {
     Status = EFI_OUT_OF_RESOURCES;
     goto out;
@@ -3412,7 +3412,7 @@ AppendNoAvbLkmOverlay (
   if (ModulesLoadRecovery != NULL) {
     NewLoadRecovery = PrependModuleListLine (ModulesLoadRecovery,
                                              ModulesLoadRecoveryLen,
-                                             "noavb_houji_ota.ko",
+                                             "noavb_partition_redirect.ko",
                                              &ModulesLoadRecoveryLen);
     if (NewLoadRecovery == NULL) {
       Status = EFI_OUT_OF_RESOURCES;
@@ -3423,7 +3423,7 @@ AppendNoAvbLkmOverlay (
     NewLoadRecovery = NULL;
   }
 
-  Entries[EntryCount].Path = "lib/modules/noavb_houji_ota.ko";
+  Entries[EntryCount].Path = "lib/modules/noavb_partition_redirect.ko";
   Entries[EntryCount].Data = Module;
   Entries[EntryCount].Size = ModuleLen;
   Entries[EntryCount].Mode = 0x000081A4U;

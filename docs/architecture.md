@@ -21,12 +21,12 @@ XBL (verifies abl_a/b signature, ARB=1)
            * Reuses Stage 1 FDT & cmdline directly (skips dtbo/vendor_boot/init_boot UFS reads)
            * Copies RAM initrd down to 0xB50AB000 (8 MiB headroom)
            * Scans kernel vermagic, extracts module lists from RAM initrd, appends
-             noavb_houji_ota.ko CPIO overlay and merges bootconfig (+16 qspa lines)
+             noavb_partition_redirect.ko CPIO overlay and merges bootconfig (+16 qspa lines)
        - Recovery boot:
            * Preserves full vendor_boot + init_boot + dtbo load path
        - Flushes S2.TXT to /dev/logfs, calls ExitBootServices(), jumps to kernel
   -> Linux kernel (GKI 6.1.157)
-       - Loads noavb_houji_ota.ko early from initrd CPIO
+       - Loads noavb_partition_redirect.ko early from initrd CPIO
        - Virtualizes LUN4 GPT (xbmeta_a -> vbmeta_a), boot trailing layout, and
          abl baseline view before Android userspace mounts / verifies partitions
 ```
@@ -38,7 +38,7 @@ XBL (verifies abl_a/b signature, ARB=1)
   binaries, unused panel configs, ACPI tables, and `RegulatoryLogos.png` are
   all removed. On boot failure, Stage 2 flushes `S2.TXT` and cold-resets.
 - **No userspace hacks**: No symlinks in `/dev/block/by-name` and no userspace
-  OTA bridge daemon; virtualization lives inside `noavb_houji_ota.ko`.
+  OTA bridge daemon; virtualization lives inside `noavb_partition_redirect.ko`.
 - **Hardware-safe SPMI & UFS**:
   - `NoAvbSpmiLiteDxe` avoids re-initializing the SPMI arbiter (EE0-only XPU on
     real silicon triggers an instant TZ reset on unauthorized writes).

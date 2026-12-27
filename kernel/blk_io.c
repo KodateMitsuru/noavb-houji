@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Raw BIO block I/O and partition name helpers for noavb_houji_ota.
+ * Raw BIO block I/O and partition name helpers for noavb_partition_redirect.
  */
 
 #include "noavb_houji_internal.h"
@@ -201,7 +201,7 @@ int flush_bdev(struct block_device *bdev)
 		return -ENODEV;
 	ret = blkdev_issue_flush(bdev);
 	if (ret)
-		pr_warn("noavb_houji_ota: blkdev_issue_flush failed: %d\n", ret);
+		pr_warn("noavb_partition_redirect: blkdev_issue_flush failed: %d\n", ret);
 	return ret;
 }
 

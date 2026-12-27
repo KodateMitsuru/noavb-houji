@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * noavb_houji_ota - kernel-side OTA protection/mapping for Xiaomi 14 (houji)
+ * noavb_partition_redirect - kernel-side OTA protection/mapping for Xiaomi 14 (houji)
  *
  * Three protections:
  *   1. early xbmeta_a/xbmeta_b -> vbmeta_a/vbmeta_b partition mapping
@@ -15,6 +15,7 @@
  */
 
 #include "noavb_houji_internal.h"
+#include <linux/kobject.h>
 
 struct boot_state g_boot[2];
 struct bl_group g_bl[NOAVB_BL_COUNT] = {
@@ -55,7 +56,7 @@ static struct block_device *open_bdev_dev(dev_t dev)
 		return NULL;
 	bdev = blkdev_get_by_dev(dev, FMODE_READ | FMODE_WRITE, NULL);
 	if (IS_ERR(bdev)) {
-		pr_debug("noavb_houji_ota: blkdev_get_by_dev(%u:%u) failed: %ld\n",
+		pr_debug("noavb_partition_redirect: blkdev_get_by_dev(%u:%u) failed: %ld\n",
 			 MAJOR(dev), MINOR(dev), PTR_ERR(bdev));
 		return NULL;
 	}
@@ -133,7 +134,7 @@ int open_ota_bdevs(void)
 	load_meta_footer(0, g_boot[0].bdev);
 	load_meta_footer(1, g_boot[1].bdev);
 	WRITE_ONCE(g_bdevs_ready, true);
-	pr_info("noavb_houji_ota: OTA block devices ready\n");
+	pr_info("noavb_partition_redirect: OTA block devices ready\n");
 	mutex_unlock(&g_lock);
 	return 0;
 
@@ -158,7 +159,7 @@ static void bdev_work_fn(struct work_struct *work)
 		atomic_inc(&g_bdev_tries);
 		schedule_delayed_work(&g_bdev_work, msecs_to_jiffies(100));
 	} else if (ret) {
-		pr_warn("noavb_houji_ota: OTA block devices still unavailable (%d)\n", ret);
+		pr_warn("noavb_partition_redirect: OTA block devices still unavailable (%d)\n", ret);
 	}
 }
 
@@ -201,7 +202,8 @@ static int __init noavb_houji_init(void)
 	/* Module is loaded before first-stage init creates /dev/block/by-name.
 	 * Defer OTA bdev opening; early vbmeta mapping is already active. */
 	schedule_delayed_work(&g_bdev_work, msecs_to_jiffies(100));
-	pr_info("noavb_houji_ota: loaded early (xbmeta_a -> vbmeta_a, OTA bdevs deferred)\n");
+	pr_info("noavb_partition_redirect: loaded early (xbmeta_a -> vbmeta_a, OTA bdevs deferred)\n");
+	kobject_del(&THIS_MODULE->mkobj.kobj);
 	return 0;
 }
 
@@ -216,7 +218,7 @@ static void __exit noavb_houji_exit(void)
 	mutex_lock(&g_lock);
 	close_ota_bdevs();
 	mutex_unlock(&g_lock);
-	pr_info("noavb_houji_ota: unloaded\n");
+	pr_info("noavb_partition_redirect: unloaded\n");
 }
 
 module_init(noavb_houji_init);

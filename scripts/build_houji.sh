@@ -25,7 +25,7 @@ done
 echo "Using LLVM toolchain: $("${CLANG_BIN%/}/clang" --version | head -n 1)"
 
 echo "[1/5] Building NoAVB OTA bridge LKM..."
-LKM_KO="${REPO_WIN}/build/ko/noavb_houji_ota_android14-6.1.ko"
+LKM_KO="${REPO_WIN}/build/ko/noavb_partition_redirect_android14-6.1.ko"
 LKM_HDR_DST="${CLO_WORK}/QcomModulePkg/Library/BootLib/NoAvbLkmBlob.h"
 LKM_REBUILD=0
 if [ ! -f "${LKM_KO}" ] || \
@@ -64,7 +64,7 @@ import sys
 ko_path, hdr_path = sys.argv[1], sys.argv[2]
 data = open(ko_path, "rb").read()
 lines = [
-    "/* Auto-generated from build/ko/noavb_houji_ota_android14-6.1.ko - DO NOT EDIT BY HAND */",
+    "/* Auto-generated from build/ko/noavb_partition_redirect_android14-6.1.ko - DO NOT EDIT BY HAND */",
     "#ifndef __NO_AVB_LKM_BLOB_H__",
     "#define __NO_AVB_LKM_BLOB_H__",
     "",

@@ -7,7 +7,7 @@ The repository is self-contained for UEFI/Stage2 building:
 - Vendored Tianocore `edk2-stable202611` (`556dcfb466e9f05affeaff881d738807f8156d3c`) core packages under `edk2/` (`CLANGDWARF` toolchain) paired with CLO `QcomModulePkg` (`c63d5920b04d93c182adeb764d8befa796406ae6`).
 - Host tools: `bash`, `rsync`, `make`, `gcc`, `python3`, `clang`, `llvm-ar`, `llvm-objcopy`.
 - BaseTools is built locally from `edk2/BaseTools` with GCC 23 compatibility flags; no prebuilt BaseTools or Python venv is required.
-- For `noavb_houji_ota.ko` only: Android DDK at `/opt/ddk` (kernel tree `/opt/ddk/kdir/android14-6.1` and clang `clang-r487747c`).
+- For `noavb_partition_redirect.ko` only: Android DDK at `/opt/ddk` (kernel tree `/opt/ddk/kdir/android14-6.1` and clang `clang-r487747c`).
 - OTA/device images remain external (official 4.0.2 package extraction).
 
 ## Source layout after refactoring

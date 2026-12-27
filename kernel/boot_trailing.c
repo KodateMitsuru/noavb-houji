@@ -139,7 +139,7 @@ static bool check_temp_overflow(int slot, u64 payload_end)
 	bool footer_magic;
 
 	if (payload_end > BOOT_TRAILING_SIZE) {
-		pr_err("noavb_houji_ota: boot_%c payload_end=%llu > trailing %llu; overflow not safely removable\n",
+		pr_err("noavb_partition_redirect: boot_%c payload_end=%llu > trailing %llu; overflow not safely removable\n",
 		       slot ? 'b' : 'a', payload_end, BOOT_TRAILING_SIZE);
 		return false;
 	}
@@ -154,20 +154,20 @@ static bool check_temp_overflow(int slot, u64 payload_end)
 	}
 	footer_magic = (memcmp(temp + BOOT_TEMP_SIZE - 64, "AVBf", 4) == 0);
 	if (nonzero_outside_footer) {
-		pr_err("noavb_houji_ota: boot_%c temp overflow has %zu non-zero bytes outside AVB footer; cannot safely remove\n",
+		pr_err("noavb_partition_redirect: boot_%c temp overflow has %zu non-zero bytes outside AVB footer; cannot safely remove\n",
 		       slot ? 'b' : 'a', nonzero_outside_footer);
 		return false;
 	}
 	if (nonzero && !footer_magic) {
-		pr_err("noavb_houji_ota: boot_%c temp overflow has non-zero tail without AVBf footer; cannot safely remove\n",
+		pr_err("noavb_partition_redirect: boot_%c temp overflow has non-zero tail without AVBf footer; cannot safely remove\n",
 		       slot ? 'b' : 'a');
 		return false;
 	}
 	if (nonzero)
-		pr_info("noavb_houji_ota: boot_%c temp overflow is zero padding + AVBf footer (%zu bytes), safe to remove\n",
+		pr_info("noavb_partition_redirect: boot_%c temp overflow is zero padding + AVBf footer (%zu bytes), safe to remove\n",
 			slot ? 'b' : 'a', nonzero);
 	else
-		pr_info("noavb_houji_ota: boot_%c temp 8MiB overflow is all zero, safe to remove\n",
+		pr_info("noavb_partition_redirect: boot_%c temp 8MiB overflow is all zero, safe to remove\n",
 			slot ? 'b' : 'a');
 	return true;
 }
@@ -206,7 +206,7 @@ void load_meta_footer(int slot, struct block_device *bdev)
 	if (!blk)
 		return;
 	if (phys_read(bdev, BOOT_META_OFFSET, blk, PAGE_SIZE) != 0) {
-		pr_warn("noavb_houji_ota: load_meta_footer slot %d read failed\n", slot);
+		pr_warn("noavb_partition_redirect: load_meta_footer slot %d read failed\n", slot);
 		kfree(blk);
 		return;
 	}
@@ -222,10 +222,10 @@ void load_meta_footer(int slot, struct block_device *bdev)
 			memcpy(g_boot[slot].avb_footer,
 			       blk + BOOT_FOOTER_STORE_OFF, 64);
 			g_boot[slot].has_footer = true;
-			pr_info("noavb_houji_ota: boot_%c saved AVB footer loaded\n",
+			pr_info("noavb_partition_redirect: boot_%c saved AVB footer loaded\n",
 				slot ? 'b' : 'a');
 		} else {
-			pr_warn("noavb_houji_ota: load_meta_footer slot %d bad meta magic=%x ver=%x crc=%x/%x\n",
+			pr_warn("noavb_partition_redirect: load_meta_footer slot %d bad meta magic=%x ver=%x crc=%x/%x\n",
 				slot, m->magic, m->version, crc, m->meta_crc32);
 		}
 	}
@@ -254,7 +254,7 @@ int finalize_boot_locked(int slot)
 
 		ret = parse_boot_header_at(g_boot[other].bdev, 0, &other_hv, &other_end);
 		if (ret || other_end > BOOT_BASELINE_OFFSET) {
-			pr_err("noavb_houji_ota: source boot_%c front invalid (%llu > %llu)\n",
+			pr_err("noavb_partition_redirect: source boot_%c front invalid (%llu > %llu)\n",
 			       other ? 'b' : 'a', other_end, BOOT_BASELINE_OFFSET);
 			return -EINVAL;
 		}
@@ -262,7 +262,7 @@ int finalize_boot_locked(int slot)
 	ret = copy_bdev_range(g_boot[other].bdev, 0, g_boot[slot].bdev, 0,
 			      BOOT_BASELINE_OFFSET);
 	if (ret) {
-		pr_err("noavb_houji_ota: copy front %c -> %c failed: %d\n",
+		pr_err("noavb_partition_redirect: copy front %c -> %c failed: %d\n",
 		       other ? 'b' : 'a', slot ? 'b' : 'a', ret);
 		return ret;
 	}
@@ -271,7 +271,7 @@ int finalize_boot_locked(int slot)
 	 * before restore_bl_locked() puts the old ABL back. */
 	ret = baseline_save_dirty_locked(slot);
 	if (ret) {
-		pr_err("noavb_houji_ota: boot_%c baseline save failed: %d\n",
+		pr_err("noavb_partition_redirect: boot_%c baseline save failed: %d\n",
 		       slot ? 'b' : 'a', ret);
 		mark_unsafe(slot);
 		return ret;
@@ -279,7 +279,7 @@ int finalize_boot_locked(int slot)
 
 	ret = parse_boot_payload_end(g_boot[slot].bdev, &header_version, &payload_end);
 	if (ret) {
-		pr_err("noavb_houji_ota: boot_%c header parse failed: %d\n",
+		pr_err("noavb_partition_redirect: boot_%c header parse failed: %d\n",
 		       slot ? 'b' : 'a', ret);
 		mark_unsafe(slot);
 		return ret;
@@ -305,7 +305,7 @@ int finalize_boot_locked(int slot)
 		if (orig_sz < raw_payload_end ||
 		    vbm_off >= BOOT_TRAILING_SIZE || vbm_size < 256 ||
 		    vbm_size > BOOT_TRAILING_SIZE - vbm_off) {
-			pr_err("noavb_houji_ota: boot_%c AVBf bounds invalid (orig=%llu raw=%llu off=%llu sz=%llu)\n",
+			pr_err("noavb_partition_redirect: boot_%c AVBf bounds invalid (orig=%llu raw=%llu off=%llu sz=%llu)\n",
 			       slot ? 'b' : 'a', orig_sz, raw_payload_end, vbm_off, vbm_size);
 			mark_unsafe(slot);
 			return -EINVAL;
@@ -313,7 +313,7 @@ int finalize_boot_locked(int slot)
 		if (phys_read(g_boot[slot].bdev, BOOT_PAYLOAD_OFFSET + vbm_off,
 			      vbm_magic, sizeof(vbm_magic)) != 0 ||
 		    memcmp(vbm_magic, "AVB0", 4) != 0) {
-			pr_err("noavb_houji_ota: boot_%c AVB0 magic missing at vbmeta_offset=0x%llx\n",
+			pr_err("noavb_partition_redirect: boot_%c AVB0 magic missing at vbmeta_offset=0x%llx\n",
 			       slot ? 'b' : 'a', vbm_off);
 			mark_unsafe(slot);
 			return -EINVAL;
@@ -335,7 +335,7 @@ int finalize_boot_locked(int slot)
 
 	ret = compute_payload_crc(g_boot[slot].bdev, payload_end, &payload_crc);
 	if (ret) {
-		pr_err("noavb_houji_ota: boot_%c payload CRC failed: %d\n",
+		pr_err("noavb_partition_redirect: boot_%c payload CRC failed: %d\n",
 		       slot ? 'b' : 'a', ret);
 		mark_unsafe(slot);
 		return ret;
@@ -344,7 +344,7 @@ int finalize_boot_locked(int slot)
 	/* Flush front and trailing payload before committing PABT metadata. */
 	ret = flush_bdev(g_boot[slot].bdev);
 	if (ret) {
-		pr_err("noavb_houji_ota: boot_%c pre-PABT flush failed: %d\n",
+		pr_err("noavb_partition_redirect: boot_%c pre-PABT flush failed: %d\n",
 		       slot ? 'b' : 'a', ret);
 		mark_unsafe(slot);
 		return ret;
@@ -354,7 +354,7 @@ int finalize_boot_locked(int slot)
 			      footer, has_footer,
 			      has_footer ? read_be64_local(footer + 20) : 0);
 	if (ret) {
-		pr_err("noavb_houji_ota: boot_%c PABT meta write failed: %d\n",
+		pr_err("noavb_partition_redirect: boot_%c PABT meta write failed: %d\n",
 		       slot ? 'b' : 'a', ret);
 		mark_unsafe(slot);
 		return ret;
@@ -366,11 +366,11 @@ int finalize_boot_locked(int slot)
 	if (g_boot[slot].temp) {
 		vfree(g_boot[slot].temp);
 		g_boot[slot].temp = NULL;
-		pr_info("noavb_houji_ota: boot_%c temp 8MiB overflow removed after safe check\n",
+		pr_info("noavb_partition_redirect: boot_%c temp 8MiB overflow removed after safe check\n",
 			slot ? 'b' : 'a');
 	}
 	clear_unsafe(slot);
-	pr_info("noavb_houji_ota: boot_%c finalized: payload_end=%llu hv=%u crc=%08x footer=%s\n",
+	pr_info("noavb_partition_redirect: boot_%c finalized: payload_end=%llu hv=%u crc=%08x footer=%s\n",
 		slot ? 'b' : 'a', payload_end, header_version, payload_crc,
 		has_footer ? "saved" : "none");
 	return 0;

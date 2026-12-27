@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * noavb_houji_ota - internal shared definitions for Xiaomi 14 (houji)
+ * noavb_partition_redirect - internal shared definitions for Xiaomi 14 (houji)
  */
 
 #ifndef _NOAVB_HOUJI_INTERNAL_H

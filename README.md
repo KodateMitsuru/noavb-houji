@@ -17,13 +17,13 @@ GKI `6.1.157-android14-11-g14047afecd8b-ab16012876`).
   - Reuses Stage 1's FDT, cmdline, bootconfig, and RAM `initrd` on normal boot
     (copies `initrd` down to `0xB50AB000` for headroom), preserving full
     Recovery boot (`vendor_boot` + `init_boot` + `dtbo`).
-  - Injects `noavb_houji_ota.ko` into the RAM `initrd` CPIO overlay and merges
+  - Injects `noavb_partition_redirect.ko` into the RAM `initrd` CPIO overlay and merges
     the 16 `androidboot.vendor.qspa.*` bootconfig entries.
   - Provisions TZ/KeyMint (`KeyMasterSetRotAndBootState` with `Color=GREEN` /
     `IsUnlocked=FALSE`, `SetVerifiedBootHash` + SPU, `KeyMasterSendMilestone`).
     Never passes non-`GREEN` (avoids `SetFuse` tamper fuses) and does not call
     `READ_KM_DEVICE_STATE` / `WRITE_KM_DEVICE_STATE`.
-- **Kernel module (`noavb_houji_ota.ko`)**: Intercepts block I/O in-kernel for
+- **Kernel module (`noavb_partition_redirect.ko`)**: Intercepts block I/O in-kernel for
   transparent OTA compatibility and partition virtualization (whole-disk LUN4
   GPT view presenting `vbmeta_a`, trailing `boot` reconstructed to 96 MiB, and
   `HBL1` baseline `abl` image view). No userspace symlink hacks or OTA daemon
@@ -44,8 +44,8 @@ GKI `6.1.157-android14-11-g14047afecd8b-ab16012876`).
 | --- | --- |
 | `Platforms/HoujiPkg/` | Device package (`HoujiNoSb.dsc`, `Houji.fdf`), 3 custom DXEs (`NoAvbClockStub`, `NoAvbSpmiLiteDxe`, `NoAvbUfsLiteDxe`), and in-use DXE/RawFiles |
 | `edk2/` | Vendored Tianocore `edk2-stable202611` core (`CLANGDWARF`) + CLO `QcomModulePkg` (`KERNEL.PLATFORM.4.0.r1-15000-kernel.0`) with NoAVB / trailing-boot / KeyMint / LKM-handoff changes in-tree |
-| `kernel/` | Standalone LKM (`noavb_houji_ota.ko`) for LUN4/boot/abl virtualization and OTA protection |
-| `scripts/build_houji.sh` | Self-contained build (`BUILD_TARGET=DEBUG\|RELEASE`): builds `noavb_houji_ota.ko`, embeds blob into work tree, builds `uefi_houji_nosb_v4.img` |
+| `kernel/` | Standalone LKM (`noavb_partition_redirect.ko`) for LUN4/boot/abl virtualization and OTA protection |
+| `scripts/build_houji.sh` | Self-contained build (`BUILD_TARGET=DEBUG\|RELEASE`): builds `noavb_partition_redirect.ko`, embeds blob into work tree, builds `uefi_houji_nosb_v4.img` |
 | `scripts/pack_release.sh` | One-shot build + `pack_noavb_boot.py --stock-abl` + `SHA256SUMS` update |
 | `scripts/build_kernel_module.sh` | Builds LKM against `/opt/ddk` `android14-6.1` |
 | `tools/pack_noavb_boot.py` | Packs Stage 2 front + `HBL1` stock ABL baseline + trailing stock `boot.img` + `PABT` metadata |

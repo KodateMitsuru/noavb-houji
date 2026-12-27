@@ -330,7 +330,7 @@ static int apply_gpt_table_write(struct block_device *bdev,
 	*out_hdr_len = sec_sz;
 	*out_ent_off = part_off;
 	*out_ent_len = ents_len;
-	pr_info("noavb_houji_ota: LUN4 GPT write @0x%llx (%zuB) hdr=0x%llx preserved xbmeta_a + CRCs\n",
+	pr_info("noavb_partition_redirect: LUN4 GPT write @0x%llx (%zuB) hdr=0x%llx preserved xbmeta_a + CRCs\n",
 		w_pos, w_len, hdr_off);
 out:
 	kvfree(ents);

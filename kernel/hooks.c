@@ -112,7 +112,7 @@ static int reboot_pre_handler(struct kprobe *p, struct pt_regs *regs)
 {
 	(void)p;
 	if (atomic_read(&g_unsafe_count) || atomic_read(&g_dirty_count)) {
-		pr_err("noavb_houji_ota: blocking reboot with pending/unsafe OTA state (dirty=%d unsafe=%d)\n",
+		pr_err("noavb_partition_redirect: blocking reboot with pending/unsafe OTA state (dirty=%d unsafe=%d)\n",
 		       atomic_read(&g_dirty_count), atomic_read(&g_unsafe_count));
 		regs->regs[0] = (unsigned long)(long)-EIO;
 		regs->pc = regs->regs[30];
@@ -293,41 +293,41 @@ int noavb_hooks_register(void)
 	/* Must be registered before first-stage init regenerates uevents. */
 	ret = register_kprobe(&g_kp_part_uevent);
 	if (ret) {
-		pr_err("noavb_houji_ota: register part_uevent kprobe failed: %d\n", ret);
+		pr_err("noavb_partition_redirect: register part_uevent kprobe failed: %d\n", ret);
 		return ret;
 	}
 	g_kp_part_uevent_reg = true;
 
 	ret = register_kprobe(&g_kp_write);
 	if (ret) {
-		pr_err("noavb_houji_ota: register blkdev_write_iter kprobe failed: %d\n", ret);
+		pr_err("noavb_partition_redirect: register blkdev_write_iter kprobe failed: %d\n", ret);
 		goto err;
 	}
 	g_kp_write_reg = true;
 
 	ret = register_kprobe(&g_kp_read);
 	if (ret) {
-		pr_err("noavb_houji_ota: register blkdev_read_iter kprobe failed: %d\n", ret);
+		pr_err("noavb_partition_redirect: register blkdev_read_iter kprobe failed: %d\n", ret);
 		goto err;
 	}
 	g_kp_read_reg = true;
 
 	ret = register_kprobe(&g_kp_reboot);
 	if (ret)
-		pr_warn("noavb_houji_ota: register reboot kprobe failed: %d (misc hook still active)\n", ret);
+		pr_warn("noavb_partition_redirect: register reboot kprobe failed: %d (misc hook still active)\n", ret);
 	else
 		g_kp_reboot_reg = true;
 
 	ret = register_kretprobe(&g_krp_open);
 	if (ret) {
-		pr_err("noavb_houji_ota: register blkdev_open kretprobe failed: %d\n", ret);
+		pr_err("noavb_partition_redirect: register blkdev_open kretprobe failed: %d\n", ret);
 		goto err;
 	}
 	g_krp_open_reg = true;
 
 	ret = register_kprobe(&g_kp_close);
 	if (ret) {
-		pr_err("noavb_houji_ota: register blkdev_close kprobe failed: %d\n", ret);
+		pr_err("noavb_partition_redirect: register blkdev_close kprobe failed: %d\n", ret);
 		goto err;
 	}
 	g_kp_close_reg = true;

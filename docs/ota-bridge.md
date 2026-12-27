@@ -1,14 +1,14 @@
 # OTA handling on houji
 
 OTA compatibility is handled entirely inside the kernel by
-`noavb_houji_ota.ko`—there is no userspace `update_engine` shim, no
+`noavb_partition_redirect.ko`—there is no userspace `update_engine` shim, no
 `LD_PRELOAD` hook, and no `/dev/block/by-name` symlink hack.
 
 ## How A/B OTA works
 
 1. **`vbmeta_a` <-> `xbmeta_a`**:
    Physical LUN4 GPT keeps `vbmeta_a` renamed to `xbmeta_a` so Stage 1 stays in
-   `NO_AVB`. `noavb_houji_ota.ko` exposes the stock `vbmeta_a` view transparently
+   `NO_AVB`. `noavb_partition_redirect.ko` exposes the stock `vbmeta_a` view transparently
    for both source reads and OTA target writes.
 2. **`boot_<target>`**:
    - `update_engine` writes a normal 96 MiB stock `boot.img`.

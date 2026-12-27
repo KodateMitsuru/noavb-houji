@@ -1,4 +1,4 @@
-# Kernel module: `noavb_houji_ota`
+# Kernel module: `noavb_partition_redirect`
 
 Source: [kernel/](../kernel/) (`main.c`, `blk_io.c`, `boot_trailing.c`, `bl_baseline.c`, `lun4_gpt.c`, `hooks.c`, `sim_ota.c`, `noavb_houji_internal.h`)
 Build target: Xiaomi 14 (`houji`), Android 14-6.1 KMI, built against
@@ -8,7 +8,7 @@ Build target: Xiaomi 14 (`houji`), Android 14-6.1 KMI, built against
 
 ```bash
 bash scripts/build_kernel_module.sh
-# Output: build/ko/noavb_houji_ota_android14-6.1.ko
+# Output: build/ko/noavb_partition_redirect_android14-6.1.ko
 ```
 
 `scripts/build_houji.sh` automatically rebuilds the module when `kernel/` or
@@ -59,4 +59,4 @@ Before `misc` slot-switch writes or `__arm64_sys_reboot` proceed:
 
 - Loaded early from `initrd` via Stage 2's CPIO injection (no KernelSU
   dependency required for loading).
-- `init_boot_ksu.img` is independent of `noavb_houji_ota.ko`.
+- `init_boot_ksu.img` is independent of `noavb_partition_redirect.ko`.
