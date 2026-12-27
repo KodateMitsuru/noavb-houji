@@ -13,6 +13,15 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "Partition.h"
 
 //
+// Qualcomm QcomModulePkg / TzDxeLA expects these two protocols on GPT child
+// handles in addition to standard EFI_PARTITION_INFO_PROTOCOL:
+//   - gEfiPartitionTypeGuid   -> EFI_GUID * (PartitionTypeGUID)
+//   - gEfiPartitionRecordGuid -> EFI_PARTITION_ENTRY *
+//
+STATIC EFI_GUID  mQcomPartitionTypeGuid   = { 0x6848de61, 0xeb61, 0x4def, { 0x9a, 0x8e, 0x38, 0x17, 0xcb, 0xeb, 0x8f, 0x1c } };
+STATIC EFI_GUID  mQcomPartitionRecordGuid = { 0xfe2555be, 0xd716, 0x4686, { 0xb9, 0xd0, 0x79, 0xdb, 0x59, 0x21, 0xb7, 0x0d } };
+
+//
 // Partition Driver Global Variables.
 //
 EFI_DRIVER_BINDING_PROTOCOL  gPartitionDriverBinding = {
@@ -533,6 +542,10 @@ PartitionDriverBindingStop (
                         &Private->BlockIo2,
                         &gEfiPartitionInfoProtocolGuid,
                         &Private->PartitionInfo,
+                        &mQcomPartitionTypeGuid,
+                        &Private->TypeGuid,
+                        &mQcomPartitionRecordGuid,
+                        &Private->PartitionInfo.Info.Gpt,
                         TypeGuid,
                         NULL,
                         NULL
@@ -547,6 +560,10 @@ PartitionDriverBindingStop (
                       &Private->BlockIo,
                       &gEfiPartitionInfoProtocolGuid,
                       &Private->PartitionInfo,
+                      &mQcomPartitionTypeGuid,
+                      &Private->TypeGuid,
+                      &mQcomPartitionRecordGuid,
+                      &Private->PartitionInfo.Info.Gpt,
                       TypeGuid,
                       NULL,
                       NULL
@@ -1259,6 +1276,10 @@ PartitionInstallChildHandle (
                     &Private->BlockIo2,
                     &gEfiPartitionInfoProtocolGuid,
                     &Private->PartitionInfo,
+                    &mQcomPartitionTypeGuid,
+                    &Private->TypeGuid,
+                    &mQcomPartitionRecordGuid,
+                    &Private->PartitionInfo.Info.Gpt,
                     TypeGuid,
                     NULL,
                     NULL
@@ -1272,6 +1293,10 @@ PartitionInstallChildHandle (
                     &Private->BlockIo,
                     &gEfiPartitionInfoProtocolGuid,
                     &Private->PartitionInfo,
+                    &mQcomPartitionTypeGuid,
+                    &Private->TypeGuid,
+                    &mQcomPartitionRecordGuid,
+                    &Private->PartitionInfo.Info.Gpt,
                     TypeGuid,
                     NULL,
                     NULL

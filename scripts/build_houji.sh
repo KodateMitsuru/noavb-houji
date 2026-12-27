@@ -57,9 +57,9 @@ if [ "${CLEAN_BUILD}" -eq 1 ] || [ ! -d "${CLO_WORK}/MdePkg" ]; then
     mkdir -p "${CLO_WORK}"
     rsync -a --exclude='.git' "${REPO_WIN}/edk2/" "${CLO_WORK}/"
 else
-    rsync -a --exclude='.git' "${REPO_WIN}/edk2/QcomModulePkg/" "${CLO_WORK}/QcomModulePkg/"
-    cp -f "${REPO_WIN}/edk2/Conf/build_rule.txt" "${CLO_WORK}/Conf/build_rule.txt"
-    cp -f "${REPO_WIN}/edk2/MdePkg/Include/Library/BaseLib.h" "${CLO_WORK}/MdePkg/Include/Library/BaseLib.h"
+    rsync -a --exclude='.git' --exclude='Build' --exclude='Conf/.cache' \
+        --exclude='BaseTools/Source/C/bin' --exclude='BaseTools/Source/C/libs' \
+        "${REPO_WIN}/edk2/" "${CLO_WORK}/"
 fi
 mkdir -p "${CLO_WORK}/Platforms" "${CLO_WORK}/Silicon/QC/Sm8650"
 rsync -a "${REPO_WIN}/Platforms/HoujiPkg/" "${CLO_WORK}/Platforms/HoujiPkg/"
