@@ -14,6 +14,7 @@
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/EFIChipInfo.h>
 #include <Protocol/EFIPlatformInfo.h>
+#include <Protocol/EFIRamPartition.h>
 
 /* SM8650 (Lanai / Xiaomi 14 houji) static SoC/platform identity */
 #define SM8650_CHIP_ID       557U
@@ -228,6 +229,62 @@ STATIC EFI_STATUS EFIAPI BiGetKeyValue (IN EFI_PLATFORMINFO_PROTOCOL *This, IN E
   return EFI_NOT_FOUND;
 }
 
+STATIC EFI_STATUS EFIAPI BiGetRamPartitionVersion (IN EFI_RAMPARTITION_PROTOCOL *This, OUT UINT32 *MajorVersion, OUT UINT32 *MinorVersion)
+{
+  (VOID)This;
+  if (MajorVersion == NULL || MinorVersion == NULL) return EFI_INVALID_PARAMETER;
+  *MajorVersion = 1U;
+  *MinorVersion = 0U;
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS EFIAPI BiGetHighestBankBit (IN EFI_RAMPARTITION_PROTOCOL *This, OUT UINT32 *pHighestBankBit)
+{
+  (VOID)This;
+  if (pHighestBankBit == NULL) return EFI_INVALID_PARAMETER;
+  *pHighestBankBit = 0U;
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS EFIAPI BiGetRamPartitions (IN EFI_RAMPARTITION_PROTOCOL *This, OUT RamPartitionEntry *RamPartitions, IN OUT UINT32 *NumPartition)
+{
+  (VOID)This;
+  if (NumPartition == NULL) return EFI_INVALID_PARAMETER;
+  if (RamPartitions == NULL || *NumPartition < 1U) {
+    *NumPartition = 1U;
+    return EFI_BUFFER_TOO_SMALL;
+  }
+  RamPartitions[0].Base            = 0x80000000ULL;
+  RamPartitions[0].AvailableLength = 0x80000000ULL;
+  *NumPartition = 1U;
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS EFIAPI BiGetMinPasrSize (IN EFI_RAMPARTITION_PROTOCOL *This, OUT UINT32 *MinPasrSize)
+{
+  (VOID)This;
+  if (MinPasrSize == NULL) return EFI_INVALID_PARAMETER;
+  *MinPasrSize = 0U;
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_STATUS EFIAPI BiGetPreLoadedImageTable (IN EFI_RAMPARTITION_PROTOCOL *This, OUT PreLoadedImageEntry *PreLoadedImageTable, IN OUT UINT32 *NumPreloadedImg)
+{
+  (VOID)This; (VOID)PreLoadedImageTable;
+  if (NumPreloadedImg == NULL) return EFI_INVALID_PARAMETER;
+  *NumPreloadedImg = 0U;
+  return EFI_SUCCESS;
+}
+
+STATIC EFI_RAMPARTITION_PROTOCOL mRamPartitionProtocol = {
+  EFI_RAMPARTITION_PROTOCOL_REVISION,
+  BiGetRamPartitionVersion,
+  BiGetHighestBankBit,
+  BiGetRamPartitions,
+  BiGetMinPasrSize,
+  BiGetPreLoadedImageTable
+};
+
 STATIC EFI_CHIPINFO_PROTOCOL mChipInfoProtocol = {
   EFI_CHIPINFO_PROTOCOL_REVISION_7,
   BiGetChipVersion,
@@ -280,6 +337,8 @@ NoAvbBoardInfoDxeInitialize (
                 &mChipInfoProtocol,
                 &gEfiPlatformInfoProtocolGuid,
                 &mPlatformInfoProtocol,
+                &gEfiRamPartitionProtocolGuid,
+                &mRamPartitionProtocol,
                 NULL
                 );
 }

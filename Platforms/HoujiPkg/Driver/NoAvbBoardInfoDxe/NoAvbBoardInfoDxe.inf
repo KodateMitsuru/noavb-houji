@@ -23,6 +23,7 @@
 [Protocols]
   gEfiChipInfoProtocolGuid
   gEfiPlatformInfoProtocolGuid
+  gEfiRamPartitionProtocolGuid
 
 [Depex]
   TRUE
