@@ -399,6 +399,12 @@ static noinline ssize_t hook_lun4_gpt_write(struct kiocb *iocb,
 	if (len > 256U * 1024U)
 		return -EFBIG;
 
+	if (atomic_read(&g_open_writes) == 0 && atomic_read(&g_dirty_count) > 0) {
+		ret = finalize_all_pending();
+		if (ret)
+			return ret;
+	}
+
 	wbuf = kvmalloc(len, GFP_KERNEL);
 	if (!wbuf)
 		return -ENOMEM;

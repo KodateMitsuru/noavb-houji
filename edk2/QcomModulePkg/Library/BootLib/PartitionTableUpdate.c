@@ -348,6 +348,10 @@ VOID UpdatePartitionAttributes (UINT32 UpdateType)
     return;
   }
 
+  /* Stage 2 is strictly GPT-read-only; never rewrite GPT headers or entries. */
+  (VOID)UpdateType;
+  return;
+
   GetRootDeviceType (BootDeviceType, BOOT_DEV_NAME_SIZE_MAX);
   for (Lun = 0; Lun < MaxLuns; Lun++) {
     MaxHandles = MAX_HANDLEINF_LST_SIZE;

@@ -2454,7 +2454,22 @@ Lz4DecompressBlock (
     }
 
     if (LitLen > 0) {
-      CopyMem (Dst + Out, Src + In, LitLen);
+      if (LitLen <= 16U) {
+        UINT8 *D = Dst + Out;
+        CONST UINT8 *S = Src + In;
+        UINTN N = LitLen;
+        while (N >= 8U) {
+          *(UINT64 *)D = *(CONST UINT64 *)S;
+          D += 8U;
+          S += 8U;
+          N -= 8U;
+        }
+        while (N-- > 0U) {
+          *D++ = *S++;
+        }
+      } else {
+        CopyMem (Dst + Out, Src + In, LitLen);
+      }
       In += LitLen;
       Out += LitLen;
     }
@@ -2492,13 +2507,28 @@ Lz4DecompressBlock (
     }
 
     if (Offset >= MatchLen) {
-      CopyMem (Dst + Out, Dst + Out - Offset, MatchLen);
+      if (MatchLen <= 16U) {
+        UINT8 *D = Dst + Out;
+        CONST UINT8 *S = D - Offset;
+        UINTN N = MatchLen;
+        while (N >= 8U) {
+          *(UINT64 *)D = *(CONST UINT64 *)S;
+          D += 8U;
+          S += 8U;
+          N -= 8U;
+        }
+        while (N-- > 0U) {
+          *D++ = *S++;
+        }
+      } else {
+        CopyMem (Dst + Out, Dst + Out - Offset, MatchLen);
+      }
     } else if (Offset >= 8U) {
       UINT8 *D = Dst + Out;
       CONST UINT8 *S = D - Offset;
       UINTN Rem = MatchLen;
       while (Rem >= 8U) {
-        CopyMem (D, S, 8U);
+        *(UINT64 *)D = *(CONST UINT64 *)S;
         D += 8U;
         S += 8U;
         Rem -= 8U;
@@ -2645,9 +2675,25 @@ FindKernelVermagic (
   if (Buf == NULL || Out == NULL || OutCap < 2) {
     return FALSE;
   }
-  for (i = 0; i + 5 <= Len; i++) {
+  /* Boyer-Moore-Horspool skip for 5-byte needle " SMP ". */
+  i = 0;
+  while (i + 5 <= Len) {
+    UINT8 Last = Buf[i + 4];
+    if (Last != ' ') {
+      if (Last == 'P') {
+        i += 1;
+      } else if (Last == 'M') {
+        i += 2;
+      } else if (Last == 'S') {
+        i += 3;
+      } else {
+        i += 5;
+      }
+      continue;
+    }
     if (Buf[i] != ' ' || Buf[i + 1] != 'S' || Buf[i + 2] != 'M' ||
-        Buf[i + 3] != 'P' || Buf[i + 4] != ' ') {
+        Buf[i + 3] != 'P') {
+      i += 4;
       continue;
     }
     {
@@ -2669,6 +2715,7 @@ FindKernelVermagic (
         return TRUE;
       }
     }
+    i += 5;
   }
   {
     CONST UINT8 *Linux = FindBytesInBuffer (Buf, Len, "Linux version ");
@@ -3079,6 +3126,13 @@ ExtractVendorRamdiskFiles (
       }
       *(TargetData[Target]) = Data;
       *(TargetLen[Target]) = (UINTN)FileSize;
+      if (*ModulesLoad != NULL && *ModulesDep != NULL &&
+          *ModulesLoadRecovery != NULL) {
+        if (HeapName) {
+          FreePool (Name);
+        }
+        break;
+      }
     } else {
       if (!VStreamSkip (&S, (UINTN)FileSize)) {
         if (HeapName) {
