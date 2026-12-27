@@ -531,8 +531,6 @@ LinuxLoaderEntry (IN EFI_HANDLE ImageHandle, IN EFI_SYSTEM_TABLE *SystemTable)
   DEBUG ((EFI_D_WARN, "Fastboot=%d, Recovery:%d\n",
           BootIntoFastboot, BootIntoRecovery));
 
-  FlushPrevLogsToLogFs ();
-
   if (!BootIntoFastboot) {
     if (BootIntoRecovery) {
       Status = BootFromTrailingKernel (TRUE, SilentBootMode, BootReasonAlarm);
