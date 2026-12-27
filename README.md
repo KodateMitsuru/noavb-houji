@@ -45,7 +45,8 @@ GKI `6.1.157-android14-11-g14047afecd8b-ab16012876`).
 | `Platforms/HoujiPkg/` | Device package (`HoujiNoSb.dsc`, `Houji.fdf`), 3 custom DXEs (`NoAvbClockStub`, `NoAvbSpmiLiteDxe`, `NoAvbUfsLiteDxe`), and in-use DXE/RawFiles |
 | `edk2/` | Vendored Tianocore `edk2-stable202611` core (`CLANGDWARF`) + CLO `QcomModulePkg` (`KERNEL.PLATFORM.4.0.r1-15000-kernel.0`) with NoAVB / trailing-boot / KeyMint / LKM-handoff changes in-tree |
 | `kernel/` | Standalone LKM (`noavb_houji_ota.ko`) for LUN4/boot/abl virtualization and OTA protection |
-| `scripts/build_houji.sh` | Self-contained CLO-only build: builds `noavb_houji_ota.ko`, embeds blob into work tree, builds `uefi_houji_nosb_v4.img` |
+| `scripts/build_houji.sh` | Self-contained build (`BUILD_TARGET=DEBUG\|RELEASE`): builds `noavb_houji_ota.ko`, embeds blob into work tree, builds `uefi_houji_nosb_v4.img` |
+| `scripts/pack_release.sh` | One-shot build + `pack_noavb_boot.py --stock-abl` + `SHA256SUMS` update |
 | `scripts/build_kernel_module.sh` | Builds LKM against `/opt/ddk` `android14-6.1` |
 | `tools/pack_noavb_boot.py` | Packs Stage 2 front + `HBL1` stock ABL baseline + trailing stock `boot.img` + `PABT` metadata |
 | `tools/gpt_patch.py` | Parses/patches LUN4 GPT (`vbmeta_a=xbmeta_a`) |
@@ -57,8 +58,11 @@ GKI `6.1.157-android14-11-g14047afecd8b-ab16012876`).
 ## Common commands
 
 ```bash
-# Build Stage 2 UEFI image (auto-rebuilds LKM if changed)
-CLANG_BIN=/usr/bin/ CLEAN_BUILD=1 bash scripts/build_houji.sh
+# One-shot clean build + pack boot_noavb.img + update SHA256SUMS
+bash scripts/pack_release.sh
+
+# Build Stage 2 UEFI image only (supports BUILD_TARGET=DEBUG or RELEASE)
+CLANG_BIN=/usr/bin/ CLEAN_BUILD=1 BUILD_TARGET=DEBUG bash scripts/build_houji.sh
 
 # Pack boot_noavb.img (always pass --stock-abl)
 python3 tools/pack_noavb_boot.py \

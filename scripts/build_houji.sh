@@ -7,6 +7,7 @@ BUILD_DIR="${BUILD_DIR:-${REPO_WIN}/build}"
 CLO_WORK="${CLO_WORK:-${BUILD_DIR}/clo_work/edk2}"
 OUT_DIR="${OUT_DIR:-${REPO_WIN}/output}"
 CLEAN_BUILD="${CLEAN_BUILD:-1}"
+BUILD_TARGET="${BUILD_TARGET:-DEBUG}"
 TARGET_DEVICE="${TARGET_DEVICE:-xiaomi-houji}"
 TOOLCHAIN="CLANGDWARF"
 CLANG_BIN="${CLANG_BIN:-/usr/bin/}"
@@ -91,7 +92,7 @@ PY
 
 echo "[3/5] Building repository-local BaseTools..."
 if [ ! -x "${CLO_WORK}/BaseTools/Source/C/bin/GenFv" ]; then
-    BUILD_CC='gcc -std=gnu11 -Wno-error' make -C "${CLO_WORK}/BaseTools" -j"$(nproc)" \
+    BUILD_CC='gcc -std=gnu11 -Wno-error' make -C "${CLO_WORK}/BaseTools/Source/C" -j"$(nproc)" \
         EXTRA_OPTFLAGS='-std=gnu11 -Wno-error' > "${BUILD_DIR}/basetools.log" 2>&1 || {
         tail -n 80 "${BUILD_DIR}/basetools.log" >&2
         exit 1
@@ -103,7 +104,7 @@ rm -f "${REPO_WIN}/BootShim/BootShim.elf" "${REPO_WIN}/BootShim/BootShim.bin"
 chmod +x "${REPO_WIN}/scripts/build_boot_shim.sh"
 bash "${REPO_WIN}/scripts/build_boot_shim.sh" -b 0xA2D00000 -s 0x00400000
 
-echo "[5/5] Building CLO-only HoujiPkg Stage2..."
+echo "[5/5] Building HoujiPkg Stage2 (${BUILD_TARGET}_${TOOLCHAIN})..."
 export WORKSPACE="${CLO_WORK}"
 export PACKAGES_PATH="${CLO_WORK}:${CLO_WORK}/Platforms:${CLO_WORK}/Silicon/QC/Sm8650"
 export EDK_TOOLS_PATH="${CLO_WORK}/BaseTools"
@@ -115,13 +116,13 @@ if [ "${CLEAN_BUILD}" -eq 1 ]; then
     rm -rf "${CLO_WORK}/Build/HoujiPkg"
 fi
 cd "${CLO_WORK}"
-if ! build -p HoujiPkg/HoujiNoSb.dsc -a AARCH64 -t "${TOOLCHAIN}" -b DEBUG \
+if ! build -p HoujiPkg/HoujiNoSb.dsc -a AARCH64 -t "${TOOLCHAIN}" -b "${BUILD_TARGET}" \
         -D TARGET_DEVICE="${TARGET_DEVICE}" > "${BUILD_DIR}/stage2_build.log" 2>&1; then
     tail -n 120 "${BUILD_DIR}/stage2_build.log" >&2
     exit 1
 fi
 
-FV="${CLO_WORK}/Build/HoujiPkg/DEBUG_${TOOLCHAIN}/FV/SM8650_EFI.fd"
+FV="${CLO_WORK}/Build/HoujiPkg/${BUILD_TARGET}_${TOOLCHAIN}/FV/SM8650_EFI.fd"
 if [ ! -f "${FV}" ]; then
     echo "ERROR: Stage2 FV not found: ${FV}" >&2
     exit 1
