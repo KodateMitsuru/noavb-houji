@@ -1,0 +1,29 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = NoAvbRngDxe
+  FILE_GUID                      = 4c9d7e2a-8b1f-4a3c-9e5d-2f7a8b1c3d4e
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = NoAvbRngDxeInitialize
+
+[Sources]
+  NoAvbRngDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiRngProtocolGuid
+
+[Guids]
+  gEfiRngAlgorithmRaw
+
+[Depex]
+  TRUE
