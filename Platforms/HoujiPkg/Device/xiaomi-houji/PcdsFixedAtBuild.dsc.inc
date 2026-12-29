@@ -1,29 +1,24 @@
 [PcdsFixedAtBuild.common]
-  gArmTokenSpaceGuid.PcdSystemMemorySize|0x400000000        # 16GB (houji)
-  gHoujiPkgTokenSpaceGuid.PcdUartSerialBase|0x0089C000  # SM8650 GENI console UART
+  # Point PeilessSec at DXE Heap (0xC20C0000..0xD4E00000, 301 MiB) so stack &
+  # UEFI memory sit cleanly inside mapped RAM with zero overlap on Kernel/FD.
+  gArmTokenSpaceGuid.PcdSystemMemoryBase|0xC20C0000
+  gArmTokenSpaceGuid.PcdSystemMemorySize|0x12D40000
+  gArmPlatformTokenSpaceGuid.PcdSystemMemoryUefiRegionSize|0x04000000
+  gArmPlatformTokenSpaceGuid.PcdCPUCorePrimaryStackSize|0x00040000
+  gHoujiPkgTokenSpaceGuid.PcdUartSerialBase|0x0089C000      # SM8650 GENI console UART
 
-  # Match PlatformMemoryMapLib ("CPU Vectors" 0xA7600000, "UEFI Stack" 0xA760D000)
-  # instead of SM8850's 0xC6E00000/0xC6E0D000 which fall inside houji's DXE Heap (WRITE_BACK_XN).
-  gHoujiPkgTokenSpaceGuid.PcdCpuVectorBaseAddress|0xA7600000
-  gEmbeddedTokenSpaceGuid.PcdPrePiStackBase|0xA760D000
+  gArmTokenSpaceGuid.PcdArmArchTimerSecIntrNum|29
+  gArmTokenSpaceGuid.PcdArmArchTimerIntrNum|30
+  gArmPlatformTokenSpaceGuid.PcdCoreCount|8
+  gArmPlatformTokenSpaceGuid.PcdClusterCount|2
+
+  gEmbeddedTokenSpaceGuid.PcdPrePiCpuIoSize|44
+  gEmbeddedTokenSpaceGuid.PcdInterruptBaseAddress|0x09bc0000
 
   # SM8650 GICv3 memory map (matches TE config / stock layout)
   gArmTokenSpaceGuid.PcdGicDistributorBase|0x17100000
   gArmTokenSpaceGuid.PcdGicRedistributorsBase|0x17180000
   gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x17140000
-
-  # Xiaomi 14 (houji) 1200x2670 DSI Display
-  gHoujiPkgTokenSpaceGuid.PcdMipiFrameBufferWidth|1200
-  gHoujiPkgTokenSpaceGuid.PcdMipiFrameBufferHeight|2670
-
-  # SMBIOS Info (Xiaomi 14 / houji / 23127PN0CC)
-  gHoujiPkgTokenSpaceGuid.PcdSmbiosSystemBrand|"Xiaomi"
-  gHoujiPkgTokenSpaceGuid.PcdSmbiosSystemRetailSku|"23127PN0CC"
-  gHoujiPkgTokenSpaceGuid.PcdSmbiosSystemRetailModel|"Xiaomi 14 (houji)"
-  gHoujiPkgTokenSpaceGuid.PcdSmbiosSystemModel|"23127PN0CC"
-  gHoujiPkgTokenSpaceGuid.PcdSmbiosBoardModel|"houji"
-
-  gHoujiPkgTokenSpaceGuid.PcdABLProduct|"houji"
 
 [PcdsDynamicDefault.common]
   gEfiMdeModulePkgTokenSpaceGuid.PcdVideoHorizontalResolution|1200

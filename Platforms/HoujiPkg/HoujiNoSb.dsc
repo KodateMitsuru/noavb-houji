@@ -20,33 +20,21 @@
   SKUID_IDENTIFIER               = DEFAULT
   PACKAGE_NAME                   = $(PLATFORM_NAME)Pkg
   FLASH_DEFINITION               = $(PACKAGE_NAME)/$(PLATFORM_NAME).fdf
-  SECURE_BOOT                    = 0
-  USE_PHYSICAL_TIMER             = 0
-  USE_SCREEN_FOR_SERIAL_OUTPUT    = 0
-  USE_UART_GENI_FOR_SERIAL_OUTPUT = 1
-  USE_MEMORY_FOR_SERIAL_OUTPUT    = 0
-  DEFAULT_KEYS                   = FALSE
-  PLATFORM_HAS_ACTLR_EL1_UNIMPLEMENTED_ERRATA         = 0
-  PLATFORM_HAS_AMCNTENSET0_EL0_UNIMPLEMENTED_ERRATA   = 1
-  PLATFORM_HAS_GIC_V3_WITHOUT_IRM_FLAG_SUPPORT_ERRATA = 0
-  PLATFORM_HAS_PSCI_MEMPROTECT_FAILING_ERRATA         = 0
-
-!include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Defines.dsc.inc
-
-[PcdsFixedAtBuild.common]
-  gHoujiPkgTokenSpaceGuid.PcdABLProduct|"Houji"
 
 [LibraryClasses.common]
   PlatformMemoryMapLib|$(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Library/PlatformMemoryMapLib/PlatformMemoryMapLib.inf
-  PlatformConfigurationMapLib|$(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/Library/PlatformConfigurationMapLib/PlatformConfigurationMapLib.inf
+  PlatformPeiLib|$(PACKAGE_NAME)/Library/PlatformPeiLib/PlatformPeiLib.inf
 
 !include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/DXE.dsc.inc
-!include QcomPkg/QcomPkg.dsc.inc
 !include $(PACKAGE_NAME)/Device/$(TARGET_DEVICE)/PcdsFixedAtBuild.dsc.inc
 !include HoujiPkg/HoujiPlatform.dsc.inc
 
 [LibraryClasses.common]
+  FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf
   RngLib|MdePkg/Library/BaseRngLib/BaseRngLib.inf
+  ArmTransferListLib|MdePkg/Library/ArmTransferListLib/ArmTransferListLibNull.inf
+  PeilessSecMeasureLib|SecurityPkg/Library/PeilessSecMeasureLib/PeilessSecMeasureLibNull.inf
+  StackCheckLib|MdePkg/Library/StackCheckLibNull/StackCheckLibNull.inf
 
 [PcdsFixedAtBuild.common]
   gEfiMdePkgTokenSpaceGuid.PcdPlatformBootTimeOut|0
@@ -54,8 +42,8 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdDriverHealthConfigureForm|{ 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 }
 
 [Components.common]
-  HoujiPkg/Driver/SimpleFbDxe/SimpleFbDxe.inf
-  HoujiPkg/PrePi/PeiUniCore.inf {
+  HoujiPkg/Application/GblBootApp/GblBootApp.inf
+  ArmPlatformPkg/PeilessSec/PeilessSec.inf {
     <LibraryClasses>
       NULL|MdeModulePkg/Library/LzmaCustomDecompressLib/LzmaCustomDecompressLib.inf
   }
@@ -65,7 +53,7 @@
   EmbeddedPkg/MetronomeDxe/MetronomeDxe.inf
   EmbeddedPkg/RealTimeClockRuntimeDxe/RealTimeClockRuntimeDxe.inf {
     <LibraryClasses>
-      RealTimeClockLib|HoujiPkg/Library/VirtualRealTimeClockLib/VirtualRealTimeClockLib.inf
+      RealTimeClockLib|EmbeddedPkg/Library/VirtualRealTimeClockLib/VirtualRealTimeClockLib.inf
   }
   FatPkg/EnhancedFatDxe/Fat.inf
   MdeModulePkg/Core/Dxe/DxeMain.inf {
@@ -78,10 +66,8 @@
   MdeModulePkg/Universal/CapsuleRuntimeDxe/CapsuleRuntimeDxe.inf
   MdeModulePkg/Universal/Console/ConPlatformDxe/ConPlatformDxe.inf
   MdeModulePkg/Universal/Console/ConSplitterDxe/ConSplitterDxe.inf
-  MdeModulePkg/Universal/Console/GraphicsConsoleDxe/GraphicsConsoleDxe.inf
   MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
   MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
-  MdeModulePkg/Universal/FvSimpleFileSystemDxe/FvSimpleFileSystemDxe.inf
   MdeModulePkg/Universal/HiiDatabaseDxe/HiiDatabaseDxe.inf
   MdeModulePkg/Universal/PCD/Dxe/Pcd.inf {
     <LibraryClasses>
@@ -93,27 +79,3 @@
   MdeModulePkg/Universal/StatusCodeHandler/RuntimeDxe/StatusCodeHandlerRuntimeDxe.inf
   MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
   MdeModulePkg/Universal/WatchdogTimerDxe/WatchdogTimer.inf
-
-  QcomModulePkg/Application/LinuxLoader/LinuxLoader.inf {
-    <LibraryClasses>
-      DxeServicesTableLib|MdePkg/Library/DxeServicesTableLib/DxeServicesTableLib.inf
-      UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
-      UefiApplicationEntryPoint|MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf
-      CacheMaintenanceLib|ArmPkg/Library/ArmCacheMaintenanceLib/ArmCacheMaintenanceLib.inf
-      Zlib|QcomModulePkg/Library/zlib/zlib.inf
-      ArmLib|MdePkg/Library/ArmLib/ArmBaseLib.inf
-      BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
-      DebugLib|MdePkg/Library/BaseDebugLibSerialPort/BaseDebugLibSerialPort.inf
-      DevicePathLib|MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.inf
-      HobLib|MdePkg/Library/DxeHobLib/DxeHobLib.inf
-      PerformanceLib|MdePkg/Library/BasePerformanceLibNull/BasePerformanceLibNull.inf
-      DebugPrintErrorLevelLib|MdePkg/Library/BaseDebugPrintErrorLevelLib/BaseDebugPrintErrorLevelLib.inf
-      FdtLib|QcomModulePkg/Library/FdtLib/FdtLib.inf
-      LibUfdt|QcomModulePkg/Library/LibUfdt/LibUfdt.inf
-      ArmSmcLib|MdePkg/Library/ArmSmcLib/ArmSmcLib.inf
-      BootLib|QcomModulePkg/Library/BootLib/BootLib.inf
-      StackCanary|QcomModulePkg/Library/StackCanary/StackCanary.inf
-      FastbootLib|QcomModulePkg/Library/FastbootLib/FastbootLib.inf
-      AvbLib|QcomModulePkg/Library/avb/AvbLib.inf
-      UbsanLib|QcomModulePkg/Library/UbsanLib/UbsanLib.inf
-  }

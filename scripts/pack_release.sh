@@ -8,7 +8,7 @@ STOCK_BOOT="${STOCK_BOOT:-${ROOT}/build/ota_4.0.2_raw/boot.img}"
 STOCK_ABL="${STOCK_ABL:-${ROOT}/build/ota_4.0.2_raw/abl_stock_402.img}"
 RELEASE_DIR="${RELEASE_DIR:-${ROOT}/output/release_4.0.2_noavb}"
 OUT_IMG="${OUT_IMG:-${RELEASE_DIR}/images/boot_noavb.img}"
-BUILD_TARGET="${BUILD_TARGET:-DEBUG}"
+BUILD_TARGET="${BUILD_TARGET:-RELEASE}"
 CLEAN_BUILD="${CLEAN_BUILD:-1}"
 CLANG_BIN="${CLANG_BIN:-/usr/bin/}"
 

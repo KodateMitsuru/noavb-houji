@@ -1,10 +1,10 @@
-  INF $(PACKAGE_NAME)/Driver/NoAvbBoardInfoDxe/NoAvbBoardInfoDxe.inf
-  INF $(PACKAGE_NAME)/Driver/NoAvbSmciDxe/NoAvbSmciDxe.inf
+  INF $(PACKAGE_NAME)/Driver/SmciDxe/SmciDxe.inf
+  INF $(PACKAGE_NAME)/Driver/GblPlatformDxe/GblPlatformDxe.inf
   INF EmbeddedPkg/EmbeddedMonotonicCounter/EmbeddedMonotonicCounter.inf
   INF MdeModulePkg/Universal/ResetSystemRuntimeDxe/ResetSystemRuntimeDxe.inf
   INF MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf
   INF MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
-  INF $(PACKAGE_NAME)/Driver/NoAvbUfsLiteDxe/NoAvbUfsLiteDxe.inf
-  INF $(PACKAGE_NAME)/Driver/NoAvbSpmiLiteDxe/NoAvbSpmiLiteDxe.inf
+  INF $(PACKAGE_NAME)/Driver/UfsDxe/UfsDxe.inf
+  INF $(PACKAGE_NAME)/Driver/SpmiDxe/SpmiDxe.inf
   INF EmbeddedPkg/SimpleTextInOutSerial/SimpleTextInOutSerial.inf
-  INF $(PACKAGE_NAME)/Driver/NoAvbRngDxe/NoAvbRngDxe.inf
+  INF $(PACKAGE_NAME)/Driver/RngDxe/RngDxe.inf

@@ -31,4 +31,7 @@
   UefiRuntimeServicesTableLib
 
 [Protocols]
+  gEfiDevicePathProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
   gEfiLoadedImageProtocolGuid
+  gEfiSimpleTextOutProtocolGuid

@@ -7,7 +7,7 @@ BUILD_DIR="${BUILD_DIR:-${REPO_WIN}/build}"
 CLO_WORK="${CLO_WORK:-${BUILD_DIR}/clo_work/edk2}"
 OUT_DIR="${OUT_DIR:-${REPO_WIN}/output}"
 CLEAN_BUILD="${CLEAN_BUILD:-1}"
-BUILD_TARGET="${BUILD_TARGET:-DEBUG}"
+BUILD_TARGET="${BUILD_TARGET:-RELEASE}"
 TARGET_DEVICE="${TARGET_DEVICE:-xiaomi-houji}"
 TOOLCHAIN="CLANGDWARF"
 CLANG_BIN="${CLANG_BIN:-/usr/bin/}"
@@ -26,7 +26,7 @@ echo "Using LLVM toolchain: $("${CLANG_BIN%/}/clang" --version | head -n 1)"
 
 echo "[1/5] Building NoAVB OTA bridge LKM..."
 LKM_KO="${REPO_WIN}/build/ko/noavb_partition_redirect_android14-6.1.ko"
-LKM_HDR_DST="${CLO_WORK}/QcomModulePkg/Library/BootLib/NoAvbLkmBlob.h"
+LKM_HDR_DST="${CLO_WORK}/Platforms/HoujiPkg/Driver/GblPlatformDxe/NoAvbLkmBlob.h"
 LKM_REBUILD=0
 if [ ! -f "${LKM_KO}" ] || \
    [ "${REPO_WIN}/tools/patch_module_vermagic.py" -nt "${LKM_KO}" ] || \
@@ -54,9 +54,8 @@ else
         --exclude='BaseTools/Source/C/bin' --exclude='BaseTools/Source/C/libs' \
         "${REPO_WIN}/edk2/" "${CLO_WORK}/"
 fi
-mkdir -p "${CLO_WORK}/Platforms" "${CLO_WORK}/Silicon/QC/Sm8650"
+mkdir -p "${CLO_WORK}/Platforms"
 rsync -a "${REPO_WIN}/Platforms/HoujiPkg/" "${CLO_WORK}/Platforms/HoujiPkg/"
-rsync -a "${REPO_WIN}/Silicon/QC/Sm8650/QcomPkg/" "${CLO_WORK}/Silicon/QC/Sm8650/QcomPkg/"
 
 mkdir -p "$(dirname "${LKM_HDR_DST}")"
 python3 - "${LKM_KO}" "${LKM_HDR_DST}" <<'PY'
@@ -99,7 +98,7 @@ bash "${REPO_WIN}/scripts/build_boot_shim.sh" -b 0xA2D00000 -s 0x00400000
 
 echo "[5/5] Building HoujiPkg Stage2 (${BUILD_TARGET}_${TOOLCHAIN})..."
 export WORKSPACE="${CLO_WORK}"
-export PACKAGES_PATH="${CLO_WORK}:${CLO_WORK}/Platforms:${CLO_WORK}/Silicon/QC/Sm8650"
+export PACKAGES_PATH="${CLO_WORK}:${CLO_WORK}/Platforms"
 export EDK_TOOLS_PATH="${CLO_WORK}/BaseTools"
 export PATH="${CLO_WORK}/BaseTools/BinWrappers/PosixLike:${CLANG_BIN%/}:${PATH}"
 export CLANG_BIN
