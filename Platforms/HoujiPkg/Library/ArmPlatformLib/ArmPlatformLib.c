@@ -8,10 +8,11 @@
 
 #include <Library/ArmLib.h>
 #include <Library/ArmPlatformLib.h>
+#include <Library/CacheMaintenanceLib.h>
+#include <Library/MemoryMapHelperLib.h>
+#include <Library/SerialPortLib.h>
 
 #include <Ppi/ArmMpCoreInfo.h>
-
-#include "InitializationUtils.h"
 
 ARM_CORE_INFO  mArmPlatformMpCoreInfoTable[] = {
   {
@@ -122,11 +123,22 @@ ArmPlatformInitialize (
   IN  UINTN  MpId
   )
 {
-  if (!ArmPlatformIsPrimaryCore (MpId)) {
-    return RETURN_SUCCESS;
-  }
+  ARM_MEMORY_REGION_DESCRIPTOR_EX ResvRegion;
 
-  EarlyInitialization();
+  (VOID)MpId;
+
+  SerialPortInitialize ();
+  if (!EFI_ERROR (LocateMemoryMapAreaByName ("UEFI RESV", &ResvRegion)) &&
+      ResvRegion.Length >= 0x10000U) {
+    volatile UINT32 *RingHdr  = (volatile UINT32 *)(UINTN)ResvRegion.Address;
+    volatile UINT8  *RingData = (volatile UINT8 *)(UINTN)(ResvRegion.Address + 16);
+    RingHdr[0]  = 0x474C554DU; /* 'MULG' */
+    RingHdr[1]  = 0U;
+    RingHdr[2]  = 0U;
+    RingHdr[3]  = 0xFFF0U;
+    RingData[0] = 0;
+    WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)ResvRegion.Address, 64);
+  }
 
   return RETURN_SUCCESS;
 }

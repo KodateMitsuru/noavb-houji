@@ -1,0 +1,13 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = ArmTransferListLibNull
+  FILE_GUID                      = 4D92A1E0-7C11-4F22-8A3B-91D5E60B4421
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = ArmTransferListLib
+
+[Sources]
+  ArmTransferListLibNull.c
+
+[Packages]
+  MdePkg/MdePkg.dec

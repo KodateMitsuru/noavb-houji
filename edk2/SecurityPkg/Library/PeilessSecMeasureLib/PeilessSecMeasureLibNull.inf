@@ -1,0 +1,14 @@
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = PeilessSecMeasureLibNull
+  FILE_GUID                      = 8B29F4C1-3A14-4C92-9F0E-5B73D1E4A210
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = PeilessSecMeasureLib
+
+[Sources]
+  PeilessSecMeasureLibNull.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  SecurityPkg/SecurityPkg.dec

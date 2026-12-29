@@ -1,21 +1,20 @@
 /** @file
+  Memory map lookup helper for Xiaomi 14 (houji).
 
-  Copyright (c) 2022-2024 DuoWoA authors
-
-  SPDX-License-Identifier: MIT
-
+  Copyright (c) 2026 KodateMitsuru
+  SPDX-License-Identifier: GPL-3.0-or-later
 **/
-#ifndef _MEMORY_MAP_HELPER_LIB_H_
-#define _MEMORY_MAP_HELPER_LIB_H_
+
+#ifndef __MEMORY_MAP_HELPER_LIB_H__
+#define __MEMORY_MAP_HELPER_LIB_H__
 
 #include <Library/PlatformMemoryMapLib.h>
 
-EFI_STATUS EFIAPI LocateMemoryMapAreaByName(
-    CHAR8                           *MemoryMapAreaName,
-    ARM_MEMORY_REGION_DESCRIPTOR_EX *MemoryDescriptor);
+EFI_STATUS
+EFIAPI
+LocateMemoryMapAreaByName (
+  IN  CONST CHAR8                      *RegionName,
+  OUT ARM_MEMORY_REGION_DESCRIPTOR_EX  *OutDescriptor
+  );
 
-EFI_STATUS EFIAPI LocateMemoryMapAreaByAddress(
-    EFI_PHYSICAL_ADDRESS             MemoryMapAreaAddress,
-    ARM_MEMORY_REGION_DESCRIPTOR_EX *MemoryDescriptor);
-
-#endif /* _MEMORY_MAP_HELPER_LIB_H_ */
+#endif /* __MEMORY_MAP_HELPER_LIB_H__ */

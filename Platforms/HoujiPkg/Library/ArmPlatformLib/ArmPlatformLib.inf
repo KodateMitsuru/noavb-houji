@@ -27,12 +27,10 @@
   IoLib
   MemoryMapHelperLib
   PlatformMemoryMapLib
-  PlatformPrePiLib
 
 [Sources.common]
   ArmPlatformLib.c
   ArmPlatformLibMem.c
-  InitializationUtils.c
 
 [Sources.AArch64]
   AArch64/ArmPlatformHelper.S
@@ -43,9 +41,6 @@
 [FixedPcd]
   gArmTokenSpaceGuid.PcdArmPrimaryCoreMask
   gArmTokenSpaceGuid.PcdArmPrimaryCore
-  gHoujiPkgTokenSpaceGuid.PcdMipiFrameBufferWidth
-  gHoujiPkgTokenSpaceGuid.PcdMipiFrameBufferHeight
-  gHoujiPkgTokenSpaceGuid.PcdMipiFrameBufferPixelBpp
 
 [Ppis]
   gArmMpCoreInfoPpiGuid

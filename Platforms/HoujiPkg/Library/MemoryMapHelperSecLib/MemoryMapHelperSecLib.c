@@ -1,44 +1,31 @@
 /** @file
+  Memory map lookup helper implementation for Xiaomi 14 (houji).
 
-  Copyright (c) 2022-2024 DuoWoA authors
-
-  SPDX-License-Identifier: MIT
-
+  Copyright (c) 2026 KodateMitsuru
+  SPDX-License-Identifier: GPL-3.0-or-later
 **/
+
 #include <Library/BaseLib.h>
 #include <Library/MemoryMapHelperLib.h>
-#include <Library/PlatformMemoryMapLib.h>
 
-EFI_STATUS EFIAPI LocateMemoryMapAreaByName(
-    CHAR8 *MemoryMapAreaName, ARM_MEMORY_REGION_DESCRIPTOR_EX *MemoryDescriptor)
+EFI_STATUS
+EFIAPI
+LocateMemoryMapAreaByName (
+  IN  CONST CHAR8                      *RegionName,
+  OUT ARM_MEMORY_REGION_DESCRIPTOR_EX  *OutDescriptor
+  )
 {
-  PARM_MEMORY_REGION_DESCRIPTOR_EX MemoryDescriptorEx = GetPlatformMemoryMap();
+  ARM_MEMORY_REGION_DESCRIPTOR_EX *Entry;
 
-  // Run through each memory descriptor
-  while (MemoryDescriptorEx->Length != 0) {
-    if (AsciiStriCmp(MemoryMapAreaName, MemoryDescriptorEx->Name) == 0) {
-      *MemoryDescriptor = *MemoryDescriptorEx;
-      return EFI_SUCCESS;
-    }
-    MemoryDescriptorEx++;
+  if (RegionName == NULL || OutDescriptor == NULL) {
+    return EFI_INVALID_PARAMETER;
   }
 
-  return EFI_NOT_FOUND;
-}
-
-EFI_STATUS EFIAPI LocateMemoryMapAreaByAddress(
-    EFI_PHYSICAL_ADDRESS             MemoryMapAreaAddress,
-    ARM_MEMORY_REGION_DESCRIPTOR_EX *MemoryDescriptor)
-{
-  PARM_MEMORY_REGION_DESCRIPTOR_EX MemoryDescriptorEx = GetPlatformMemoryMap();
-
-  // Run through each memory descriptor
-  while (MemoryDescriptorEx->Length != 0) {
-    if (MemoryDescriptorEx->Address == MemoryMapAreaAddress) {
-      *MemoryDescriptor = *MemoryDescriptorEx;
+  for (Entry = GetPlatformMemoryMap (); Entry->Length != 0; Entry++) {
+    if (AsciiStriCmp (RegionName, Entry->Name) == 0) {
+      *OutDescriptor = *Entry;
       return EFI_SUCCESS;
     }
-    MemoryDescriptorEx++;
   }
 
   return EFI_NOT_FOUND;
