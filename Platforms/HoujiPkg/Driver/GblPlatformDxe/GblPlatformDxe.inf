@@ -1,0 +1,76 @@
+## @file
+#  Standard GBL (Android Generic Bootloader) UEFI protocol provider for
+#  Xiaomi 14 (houji / SM8650).
+#
+#  Copyright (c) 2026 KodateMitsuru
+#  SPDX-License-Identifier: GPL-3.0-or-later
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = GblPlatformDxe
+  FILE_GUID                      = 6a91c4e2-7b3d-4f08-9e1a-5c2d8f04b731
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = GblPlatformDxeInitialize
+
+[Sources]
+  GblPlatformInternal.h
+  GblPlatformDxe.c
+  GptStorage.c
+  BootMemory.c
+  BootControl.c
+  OsConfigDt.c
+  AvbKeyMint.c
+  FastbootDebugAvf.c
+  LkmOverlay.c
+  LogPersist.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  ArmPkg/ArmPkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  HoujiPkg/HoujiPkg.dec
+
+[LibraryClasses]
+  ArmLib
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  DevicePathLib
+  FdtLib
+  HobLib
+  IoLib
+  MemoryAllocationLib
+  MemoryMapHelperLib
+  PcdLib
+  PrintLib
+  TimerLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Guids]
+  gEfiEventExitBootServicesGuid
+  gEfiFileInfoGuid
+  gEfiUfsLU0Guid
+  gEfiUfsLU4Guid
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gGblEfiBootMemoryProtocolGuid
+  gGblEfiBootControlProtocolGuid
+  gGblEfiOsConfigurationProtocolGuid
+  gGblEfiAvbProtocolGuid
+  gGblEfiDebugProtocolGuid
+  gGblEfiAvfProtocolGuid
+  gGblEfiFastbootProtocolGuid
+
+[FixedPcd]
+  gArmTokenSpaceGuid.PcdGicDistributorBase
+
+[Depex]
+  TRUE
