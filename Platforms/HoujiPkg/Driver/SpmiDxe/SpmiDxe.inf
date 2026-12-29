@@ -1,13 +1,13 @@
 [Defines]
   INF_VERSION                    = 0x00010005
-  BASE_NAME                      = NoAvbSpmiLiteDxe
+  BASE_NAME                      = SpmiDxe
   FILE_GUID                      = 2a7b4bef-80cd-49e1-b473-374ba4d673fc
   MODULE_TYPE                    = DXE_DRIVER
   VERSION_STRING                 = 1.0
-  ENTRY_POINT                    = NoAvbSpmiLiteInitialize
+  ENTRY_POINT                    = SpmiDxeInitialize
 
 [Sources]
-  NoAvbSpmiLiteDxe.c
+  SpmiDxe.c
 
 [Packages]
   MdePkg/MdePkg.dec

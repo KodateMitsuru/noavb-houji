@@ -687,7 +687,7 @@ UfsTransfer (
                NULL);
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR,
-              "NoAvbUfsLite: LUN%u %a lba=%lu cnt=%lu failed: %r\n",
+              "UfsDxe: LUN%u %a lba=%lu cnt=%lu failed: %r\n",
               Dev->Lun, IsWrite ? "write" : "read", (UINT64)(Lba + Done), (UINT64)Count, Status));
       return Status;
     }
@@ -755,7 +755,7 @@ UfsLiteFlushBlocks (
 
 EFI_STATUS
 EFIAPI
-NoAvbUfsLiteInitialize (
+UfsDxeInitialize (
   IN EFI_HANDLE        ImageHandle,
   IN EFI_SYSTEM_TABLE *SystemTable
   )
@@ -775,13 +775,13 @@ NoAvbUfsLiteInitialize (
   Hcs = UfsRead32 (UFS_REG_HCS);
   Hce = UfsRead32 (UFS_REG_HCE);
   if ((Hce & 1U) == 0U || (Hcs & (UFS_HCS_DP | UFS_HCS_UTRLRDY)) != (UFS_HCS_DP | UFS_HCS_UTRLRDY)) {
-    DEBUG ((DEBUG_ERROR, "NoAvbUfsLite: controller not ready VER=0x%x HCS=0x%x HCE=0x%x\n", Ver, Hcs, Hce));
+    DEBUG ((DEBUG_ERROR, "UfsDxe: controller not ready VER=0x%x HCS=0x%x HCE=0x%x\n", Ver, Hcs, Hce));
     return EFI_DEVICE_ERROR;
   }
 
   Status = gBS->AllocatePages (AllocateMaxAddress, EfiBootServicesData, UFS_DMA_PAGES, &DmaPhys);
   if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "NoAvbUfsLite: AllocatePages failed: %r\n", Status));
+    DEBUG ((DEBUG_ERROR, "UfsDxe: AllocatePages failed: %r\n", Status));
     return Status;
   }
   mDmaBase = (UINT8 *)(UINTN)DmaPhys;
@@ -832,7 +832,7 @@ NoAvbUfsLiteInitialize (
       Status = UfsReadCapacity (Lun, &LastBlock, &BlockSize);
     }
     if (EFI_ERROR (Status) || BlockSize == 0U || LastBlock == 0U) {
-      DEBUG ((DEBUG_WARN, "NoAvbUfsLite: LUN%u skip (%r)\n", Lun, Status));
+      DEBUG ((DEBUG_WARN, "UfsDxe: LUN%u skip (%r)\n", Lun, Status));
       continue;
     }
 
@@ -887,7 +887,7 @@ NoAvbUfsLiteInitialize (
     }
     if (!EFI_ERROR (Status)) {
       LunMask |= (1U << Lun);
-      DEBUG ((DEBUG_INFO, "NoAvbUfsLite: LUN%u ready (blk=%u last=%lu)\n", Lun, BlockSize, LastBlock));
+      DEBUG ((DEBUG_INFO, "UfsDxe: LUN%u ready (blk=%u last=%lu)\n", Lun, BlockSize, LastBlock));
     }
   }
 
@@ -907,6 +907,6 @@ NoAvbUfsLiteInitialize (
                  sizeof (BootCfgVal),
                  &BootCfgVal);
   }
-  DEBUG ((DEBUG_INFO, "NoAvbUfsLite: VER=0x%x HCS=0x%x LunMask=0x%x\n", Ver, Hcs, LunMask));
+  DEBUG ((DEBUG_INFO, "UfsDxe: VER=0x%x HCS=0x%x LunMask=0x%x\n", Ver, Hcs, LunMask));
   return (LunMask != 0U) ? EFI_SUCCESS : EFI_NOT_FOUND;
 }

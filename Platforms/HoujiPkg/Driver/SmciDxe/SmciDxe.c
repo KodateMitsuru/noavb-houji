@@ -16,14 +16,28 @@
 
 #include <Uefi.h>
 #include <Guid/EventGroup.h>
+#include <Library/ArmSmcLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/CacheMaintenanceLib.h>
 #include <Library/DebugLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootServicesTableLib.h>
-#include <Protocol/EFIScm.h>
-#include <Protocol/EFIQseecom.h>
+
+STATIC CONST EFI_GUID mQcomQseecomProtocolGuid = {
+  0xa30843c3, 0x7a42, 0x45e8, { 0x89, 0x10, 0x0b, 0x2f, 0xa2, 0x0c, 0x5c, 0x82 }
+};
+
+typedef struct _QCOM_QSEECOM_PROTOCOL QCOM_QSEECOM_PROTOCOL;
+struct _QCOM_QSEECOM_PROTOCOL {
+  UINT64 Revision;
+  EFI_STATUS (EFIAPI *QseecomStartApp)(QCOM_QSEECOM_PROTOCOL *This, CHAR8 *AppName, UINT32 *Handle);
+  EFI_STATUS (EFIAPI *QseecomShutdownApp)(QCOM_QSEECOM_PROTOCOL *This, UINT32 Handle);
+  EFI_STATUS (EFIAPI *QseecomSendCmd)(QCOM_QSEECOM_PROTOCOL *This, UINT32 Handle, UINT8 *SendBuf, UINT32 SBufLen, UINT8 *RspBuf, UINT32 RBufLen);
+  EFI_STATUS (EFIAPI *QseecomStartAppByGuid)(QCOM_QSEECOM_PROTOCOL *This, EFI_GUID *EfiGuid, UINT32 *HandleId);
+};
+#define QCOM_QSEECOM_PROTOCOL_REVISION  0x00010000ULL
+#define SCM_MAX_NUM_RESULTS             4U
 
 /* ARM SMCCC / Qualcomm QTEE SMC constants (from Linux qcom_scm / qcom_tzmem) */
 #define ARM_SMCCC_SMC64                    0x40000000U
@@ -121,78 +135,39 @@ ArmSmc64Call (
   OUT UINT64  Results[SCM_MAX_NUM_RESULTS] OPTIONAL
   )
 {
-  register UINT64 x0 __asm__("x0") = (UINT64)(SmcId | ARM_SMCCC_SMC64);
-  register UINT64 x1 __asm__("x1") = (UINT64)ParamId;
-  register UINT64 x2 __asm__("x2") = Arg0;
-  register UINT64 x3 __asm__("x3") = Arg1;
-  register UINT64 x4 __asm__("x4") = Arg2;
-  register UINT64 x5 __asm__("x5") = Arg3;
-  register UINT64 x6 __asm__("x6") = 0;
+  ARM_SMC_ARGS SmcArgs;
+  UINT64       SavedCntvCtl = 0;
+
+  /* Mask NS virtual timer PPI (IMASK=BIT1) while in EL3/QTEE so an expired
+   * UEFI timer tick cannot continuously assert FIQ in S-EL1 and livelock
+   * QCOM_SCM_INTERRUPTED retries. */
+  __asm__ volatile ("mrs %0, cntv_ctl_el0" : "=r"(SavedCntvCtl));
+  __asm__ volatile ("msr cntv_ctl_el0, %0\nisb" :: "r"(SavedCntvCtl | BIT1));
+
+  ZeroMem (&SmcArgs, sizeof (SmcArgs));
+  SmcArgs.Arg0 = (UINTN)(SmcId | ARM_SMCCC_SMC64);
+  SmcArgs.Arg1 = (UINTN)ParamId;
+  SmcArgs.Arg2 = (UINTN)Arg0;
+  SmcArgs.Arg3 = (UINTN)Arg1;
+  SmcArgs.Arg4 = (UINTN)Arg2;
+  SmcArgs.Arg5 = (UINTN)Arg3;
+  SmcArgs.Arg6 = 0;
 
   do {
-    __asm__ volatile (
-      "dsb sy\n"
-      "isb\n"
-      "smc #0\n"
-      : "+r"(x0), "+r"(x1), "+r"(x2), "+r"(x3), "+r"(x4), "+r"(x5), "+r"(x6)
-      :
-      : "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "memory"
-    );
-  } while ((INT32)x0 > 0); /* QCOM_SCM_INTERRUPTED */
+    MemoryFence ();
+    ArmCallSmc (&SmcArgs);
+  } while ((INT32)SmcArgs.Arg0 > 0); /* QCOM_SCM_INTERRUPTED */
+
+  __asm__ volatile ("msr cntv_ctl_el0, %0\nisb" :: "r"(SavedCntvCtl));
 
   if (Results != NULL) {
-    Results[0] = x1;
-    Results[1] = x2;
-    Results[2] = x3;
-    Results[3] = x6;
+    Results[0] = (UINT64)SmcArgs.Arg1;
+    Results[1] = (UINT64)SmcArgs.Arg2;
+    Results[2] = (UINT64)SmcArgs.Arg3;
+    Results[3] = (UINT64)SmcArgs.Arg6;
   }
 
-  return (INT64)(INT32)x0;
-}
-
-STATIC
-EFI_STATUS
-EFIAPI
-NoAvbScmSipSysCall (
-  IN  QCOM_SCM_PROTOCOL  *This,
-  IN  UINT32              SmcId,
-  IN  UINT32              ParamId,
-  IN  UINT64              Parameters[SCM_MAX_NUM_PARAMETERS],
-  OUT UINT64              Results[SCM_MAX_NUM_RESULTS]
-  )
-{
-  UINT32 NumArgs = ParamId & 0xFU;
-  UINT64 A0 = 0, A1 = 0, A2 = 0, A3 = 0;
-  INT64  Ret;
-
-  (VOID)This;
-
-  if (NumArgs > SCM_MAX_NUM_PARAMETERS) {
-    return EFI_INVALID_PARAMETER;
-  }
-
-  if (Parameters != NULL) {
-    if (NumArgs > 0) A0 = Parameters[0];
-    if (NumArgs > 1) A1 = Parameters[1];
-    if (NumArgs > 2) A2 = Parameters[2];
-    if (NumArgs == 4) {
-      A3 = Parameters[3];
-    } else if (NumArgs > 4) {
-      if (mShmBuf == NULL) {
-        return EFI_NOT_READY;
-      }
-      UINT64 *Ext = (UINT64 *)(mShmBuf + SHM_EXTARGS_OFFSET);
-      ZeroMem (Ext, 7 * sizeof (UINT64));
-      for (UINT32 i = 3; i < NumArgs; i++) {
-        Ext[i - 3] = Parameters[i];
-      }
-      WriteBackDataCacheRange (Ext, 7 * sizeof (UINT64));
-      A3 = (UINT64)(UINTN)Ext;
-    }
-  }
-
-  Ret = ArmSmc64Call (SmcId, ParamId, A0, A1, A2, A3, Results);
-  return (Ret == 0) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+  return (INT64)(INT32)SmcArgs.Arg0;
 }
 
 STATIC
@@ -324,13 +299,13 @@ SmciInvokeRaw (
   InvalidateDataCacheRange (OutBuf, SHM_OUTBOUND_SIZE);
 
   if (SmcRet != 0) {
-    DEBUG ((DEBUG_ERROR, "NoAvbSmci: SMC failed ret=%ld h=0x%x op=%u r0=0x%lx r1=0x%lx\n",
+    DEBUG ((DEBUG_ERROR, "SmciDxe: SMC failed ret=%ld h=0x%x op=%u r0=0x%lx r1=0x%lx\n",
             SmcRet, TzHandle, Op, Results[0], Results[1]));
     return -3;
   }
 
   if (Results[1] != SMCINVOKE_RESULT_INVOKE_DONE || (INT32)Results[0] != 0) {
-    DEBUG ((DEBUG_ERROR, "NoAvbSmci: invoke err=%d rsp_type=%lu (h=0x%x op=%u)\n",
+    DEBUG ((DEBUG_ERROR, "SmciDxe: invoke err=%d rsp_type=%lu (h=0x%x op=%u)\n",
             (INT32)Results[0], Results[1], TzHandle, Op));
     return ((INT32)Results[0] != 0) ? (INT32)Results[0] : -4;
   }
@@ -360,18 +335,6 @@ SmciInvokeRaw (
 }
 
 STATIC
-INT32
-SmciObjectInvokeAdapter (
-  IN     VOID   *Ctx,
-  IN     UINT32  Op,
-  IN OUT VOID   *Args,
-  IN     UINT32  Counts
-  )
-{
-  return SmciInvokeRaw ((UINT32)(UINTN)Ctx, Op, (SMCI_ARG *)Args, Counts);
-}
-
-STATIC
 EFI_STATUS
 EnsureShmBridge (
   VOID
@@ -389,7 +352,7 @@ EnsureShmBridge (
   if (mShmBuf == NULL) {
     Status = gBS->AllocatePages (AllocateAnyPages, EfiBootServicesData, SHM_TOTAL_PAGES, &Phys);
     if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "NoAvbSmci: AllocatePages failed: %r\n", Status));
+      DEBUG ((DEBUG_ERROR, "SmciDxe: AllocatePages failed: %r\n", Status));
       return Status;
     }
     mShmBuf = (UINT8 *)(UINTN)Phys;
@@ -399,7 +362,7 @@ EnsureShmBridge (
     Phys = (EFI_PHYSICAL_ADDRESS)(UINTN)mShmBuf;
   }
 
-  DEBUG ((DEBUG_WARN, "NoAvbSmci: calling SHM_BRIDGE_CREATE phys=0x%lx size=0x%x\n",
+  DEBUG ((DEBUG_WARN, "SmciDxe: calling SHM_BRIDGE_CREATE phys=0x%lx size=0x%x\n",
           (UINT64)Phys, SHM_TOTAL_BYTES));
 
   Ret = ArmSmc64Call (
@@ -414,12 +377,12 @@ EnsureShmBridge (
   if (Ret == 0 && Results[0] == 0) {
     mShmBridgeHandle = Results[1];
     mShmBridgeActive = TRUE;
-    DEBUG ((DEBUG_WARN, "NoAvbSmci: SHMBridge created phys=0x%lx handle=0x%lx\n",
+    DEBUG ((DEBUG_WARN, "SmciDxe: SHMBridge created phys=0x%lx handle=0x%lx\n",
             (UINT64)Phys, mShmBridgeHandle));
     return EFI_SUCCESS;
   }
 
-  DEBUG ((DEBUG_ERROR, "NoAvbSmci: SHMBridge create failed ret=%ld r0=0x%lx r1=0x%lx\n",
+  DEBUG ((DEBUG_ERROR, "SmciDxe: SHMBridge create failed ret=%ld r0=0x%lx r1=0x%lx\n",
           Ret, Results[0], Results[1]));
   return EFI_DEVICE_ERROR;
 }
@@ -469,13 +432,13 @@ EnsureClientEnv (
   }
 
   if (Err != 0) {
-    DEBUG ((DEBUG_ERROR, "NoAvbSmci: EnsureClientEnv failed: %d\n", Err));
+    DEBUG ((DEBUG_ERROR, "SmciDxe: EnsureClientEnv failed: %d\n", Err));
     return EFI_LOAD_ERROR;
   }
 
   mClientEnvHandle = (UINT32)(UINTN)Args[1].Obj.Context;
   *OutClientEnv = mClientEnvHandle;
-  DEBUG ((DEBUG_WARN, "NoAvbSmci: ClientEnv handle=0x%x\n", mClientEnvHandle));
+  DEBUG ((DEBUG_WARN, "SmciDxe: ClientEnv handle=0x%x\n", mClientEnvHandle));
   return EFI_SUCCESS;
 }
 
@@ -516,7 +479,7 @@ NoAvbQseecomStartApp (
   Args[0].Buf.Size = sizeof (Uid);
   Err = SmciInvokeRaw (ClientEnvHandle, 0, Args, ObjectCounts_pack (1, 0, 0, 1));
   if (Err != 0) {
-    DEBUG ((DEBUG_ERROR, "NoAvbSmci: IClientEnv_open(CAppClient) failed: %d\n", Err));
+    DEBUG ((DEBUG_ERROR, "SmciDxe: IClientEnv_open(CAppClient) failed: %d\n", Err));
     return EFI_LOAD_ERROR;
   }
   AppClientHandle = (UINT32)(UINTN)Args[1].Obj.Context;
@@ -534,7 +497,7 @@ NoAvbQseecomStartApp (
   }
   (VOID)SmciInvokeRaw (AppClientHandle, Object_OP_Release, NULL, 0);
   if (Err != 0) {
-    DEBUG ((DEBUG_ERROR, "NoAvbSmci: IAppClient_getAppObject(%a) failed: %d\n", AppName, Err));
+    DEBUG ((DEBUG_ERROR, "SmciDxe: IAppClient_getAppObject(%a) failed: %d\n", AppName, Err));
     return EFI_NOT_FOUND;
   }
   AppOpenerHandle = (UINT32)(UINTN)Args[1].Obj.Context;
@@ -547,13 +510,13 @@ NoAvbQseecomStartApp (
   Err = SmciInvokeRaw (AppOpenerHandle, 0, Args, ObjectCounts_pack (1, 0, 0, 1));
   (VOID)SmciInvokeRaw (AppOpenerHandle, Object_OP_Release, NULL, 0);
   if (Err != 0) {
-    DEBUG ((DEBUG_ERROR, "NoAvbSmci: IOpener_open(CKMHal) failed: %d\n", Err));
+    DEBUG ((DEBUG_ERROR, "SmciDxe: IOpener_open(CKMHal) failed: %d\n", Err));
     return EFI_LOAD_ERROR;
   }
   KmHalHandle = (UINT32)(UINTN)Args[1].Obj.Context;
 
   *Handle = KmHalHandle;
-  DEBUG ((DEBUG_WARN, "NoAvbSmci: KeyMint handle=0x%x ready\n", KmHalHandle));
+  DEBUG ((DEBUG_WARN, "SmciDxe: KeyMint handle=0x%x ready\n", KmHalHandle));
   return EFI_SUCCESS;
 }
 
@@ -616,82 +579,6 @@ NoAvbQseecomStartAppByGuid (
   return EFI_UNSUPPORTED;
 }
 
-STATIC EFI_STATUS EFIAPI StubScmSysCall (IN QCOM_SCM_PROTOCOL *This, IN OUT CONST VOID *Cmd)
-{
-  (VOID)This; (VOID)Cmd; return EFI_UNSUPPORTED;
-}
-
-STATIC EFI_STATUS EFIAPI StubScmFastCall2 (IN QCOM_SCM_PROTOCOL *This, IN UINT32 Id, IN UINT32 P0, IN UINT32 P1)
-{
-  (VOID)This;
-  return (ArmSmc64Call (Id | ARM_SMCCC_FAST_CALL, 0x2, P0, P1, 0, 0, NULL) == 0) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
-}
-
-STATIC EFI_STATUS EFIAPI StubScmGetVersion (IN QCOM_SCM_PROTOCOL *This, IN OUT UINT32 *Version)
-{
-  (VOID)This;
-  if (Version != NULL) *Version = 0x00010000U;
-  return EFI_SUCCESS;
-}
-
-STATIC EFI_STATUS EFIAPI StubScmRegisterCb (IN QCOM_SCM_PROTOCOL *This, IN UINT32 ListenerId, IN QcomScmListenerCallbackPtr Cb, IN VOID *CbHandle, IN UINT8 *SharedBuf, IN UINTN SharedBufLen)
-{
-  (VOID)This; (VOID)ListenerId; (VOID)Cb; (VOID)CbHandle; (VOID)SharedBuf; (VOID)SharedBufLen;
-  return EFI_UNSUPPORTED;
-}
-
-STATIC EFI_STATUS EFIAPI StubScmSendCmd (IN QCOM_SCM_PROTOCOL *This, IN AppCmdType CmdId, IN UINT32 *AppId, IN OUT VOID *Req, IN UINTN ReqLen, IN OUT VOID *Rsp, IN UINTN RspLen)
-{
-  (VOID)This; (VOID)CmdId; (VOID)AppId; (VOID)Req; (VOID)ReqLen; (VOID)Rsp; (VOID)RspLen;
-  return EFI_UNSUPPORTED;
-}
-
-STATIC EFI_STATUS EFIAPI StubScmEbs (IN QCOM_SCM_PROTOCOL *This)
-{
-  (VOID)This; return EFI_SUCCESS;
-}
-
-STATIC EFI_STATUS EFIAPI StubScmDeRegisterCb (IN QCOM_SCM_PROTOCOL *This, IN UINT32 ListenerId)
-{
-  (VOID)This; (VOID)ListenerId; return EFI_SUCCESS;
-}
-
-STATIC EFI_STATUS EFIAPI NoAvbScmGetClientEnv (IN QCOM_SCM_PROTOCOL *This, OUT VOID *ClientEnvObject)
-{
-  struct {
-    INT32 (*Invoke)(VOID *, UINT32, VOID *, UINT32);
-    VOID  *Context;
-  } *Obj = ClientEnvObject;
-  UINT32 ClientEnvHandle = 0;
-  EFI_STATUS Status;
-
-  (VOID)This;
-  if (Obj == NULL) {
-    return EFI_INVALID_PARAMETER;
-  }
-  Status = EnsureClientEnv (&ClientEnvHandle);
-  if (EFI_ERROR (Status)) {
-    return Status;
-  }
-  Obj->Invoke  = SmciObjectInvokeAdapter;
-  Obj->Context = (VOID *)(UINTN)ClientEnvHandle;
-  return EFI_SUCCESS;
-}
-
-STATIC QCOM_SCM_PROTOCOL mNoAvbScmProtocol = {
-  QCOM_SCM_PROTOCOL_REVISION,
-  StubScmSysCall,
-  StubScmFastCall2,
-  StubScmGetVersion,
-  StubScmRegisterCb,
-  StubScmSendCmd,
-  StubScmEbs,
-  NoAvbScmSipSysCall,
-  StubScmDeRegisterCb,
-  NoAvbScmGetClientEnv,
-  NoAvbScmSipSysCall
-};
-
 STATIC QCOM_QSEECOM_PROTOCOL mNoAvbQseecomProtocol = {
   QCOM_QSEECOM_PROTOCOL_REVISION,
   NoAvbQseecomStartApp,
@@ -703,7 +590,7 @@ STATIC QCOM_QSEECOM_PROTOCOL mNoAvbQseecomProtocol = {
 STATIC
 VOID
 EFIAPI
-NoAvbSmciExitBootServices (
+SmciExitBootServices (
   IN EFI_EVENT  Event,
   IN VOID      *Context
   )
@@ -732,7 +619,7 @@ NoAvbSmciExitBootServices (
 
 EFI_STATUS
 EFIAPI
-NoAvbSmciDxeInitialize (
+SmciDxeInitialize (
   IN EFI_HANDLE        ImageHandle,
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
@@ -745,19 +632,17 @@ NoAvbSmciDxeInitialize (
   (VOID)gBS->CreateEventEx (
                EVT_NOTIFY_SIGNAL,
                TPL_CALLBACK,
-               NoAvbSmciExitBootServices,
+               SmciExitBootServices,
                NULL,
                &gEfiEventExitBootServicesGuid,
                &mEbsEvent
                );
 
-  DEBUG ((DEBUG_WARN, "NoAvbSmciDxe: installed (lazy SHMBridge)\n"));
+  DEBUG ((DEBUG_WARN, "SmciDxe: installed (lazy SHMBridge)\n"));
 
   return gBS->InstallMultipleProtocolInterfaces (
                 &Handle,
-                &gQcomScmProtocolGuid,
-                &mNoAvbScmProtocol,
-                &gQcomQseecomProtocolGuid,
+                (EFI_GUID *)&mQcomQseecomProtocolGuid,
                 &mNoAvbQseecomProtocol,
                 NULL
                 );

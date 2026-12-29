@@ -1,13 +1,13 @@
 [Defines]
   INF_VERSION                    = 0x00010005
-  BASE_NAME                      = NoAvbUfsLiteDxe
+  BASE_NAME                      = UfsDxe
   FILE_GUID                      = 8f9c2a1b-4d5e-4f6a-9b8c-2d3e4f5a6b71
   MODULE_TYPE                    = DXE_DRIVER
   VERSION_STRING                 = 1.0
-  ENTRY_POINT                    = NoAvbUfsLiteInitialize
+  ENTRY_POINT                    = UfsDxeInitialize
 
 [Sources]
-  NoAvbUfsLiteDxe.c
+  UfsDxe.c
 
 [Packages]
   MdePkg/MdePkg.dec

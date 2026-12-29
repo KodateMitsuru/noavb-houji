@@ -244,7 +244,7 @@ SpmiLiteReadLong (
 
   if (!SpmiFindSlot (BusId, SlaveId, PeriphId, FALSE, &Slot, &Owner)) {
     DEBUG ((DEBUG_WARN,
-            "NoAvbSpmiLite: ReadLong bus=%u sid=%u ppid=0x%02x slot not found\n",
+            "SpmiDxe: ReadLong bus=%u sid=%u ppid=0x%02x slot not found\n",
             BusId, SlaveId, PeriphId));
     return SPMI_FAILURE_CHANNEL_NOT_FND;
   }
@@ -283,7 +283,7 @@ SpmiLiteReadLong (
     Res = SpmiWaitComplete (ObsBase + SPMI_REG_STATUS);
     if (Res != SPMI_SUCCESS) {
       DEBUG ((DEBUG_WARN,
-              "NoAvbSpmiLite: ReadLong bus=%u sid=%u reg=0x%04x slot=%u owner=%u err=%u\n",
+              "SpmiDxe: ReadLong bus=%u sid=%u reg=0x%04x slot=%u owner=%u err=%u\n",
               BusId, SlaveId, RegAddr + Done, Slot, Owner, Res));
       return Res;
     }
@@ -304,7 +304,7 @@ SpmiLiteReadLong (
   }
 
   DEBUG ((DEBUG_WARN,
-          "NoAvbSpmiLite: ReadLong bus=%u sid=%u reg=0x%04x slot=%u owner=%u len=%u b0=0x%02x\n",
+          "SpmiDxe: ReadLong bus=%u sid=%u reg=0x%04x slot=%u owner=%u len=%u b0=0x%02x\n",
           BusId, SlaveId, RegAddr, Slot, Owner, Done, Data[0]));
   return SPMI_SUCCESS;
 }
@@ -335,7 +335,7 @@ SpmiLiteWriteLong (
   /* Safety: ONLY write to slots owned by EE0 (APSS) so we never XPU-fault. */
   if (!SpmiFindSlot (BusId, SlaveId, PeriphId, TRUE, &Slot, &Owner)) {
     DEBUG ((DEBUG_WARN,
-            "NoAvbSpmiLite: WriteLong bus=%u sid=%u ppid=0x%02x no EE0-owned slot\n",
+            "SpmiDxe: WriteLong bus=%u sid=%u ppid=0x%02x no EE0-owned slot\n",
             BusId, SlaveId, PeriphId));
     return SPMI_FAILURE_CHANNEL_NOT_FND;
   }
@@ -386,7 +386,7 @@ SpmiLiteWriteLong (
     Res = SpmiWaitComplete (ChBase + SPMI_REG_STATUS);
     if (Res != SPMI_SUCCESS) {
       DEBUG ((DEBUG_WARN,
-              "NoAvbSpmiLite: WriteLong bus=%u sid=%u reg=0x%04x slot=%u err=%u\n",
+              "SpmiDxe: WriteLong bus=%u sid=%u reg=0x%04x slot=%u err=%u\n",
               BusId, SlaveId, RegAddr + Done, Slot, Res));
       return Res;
     }
@@ -404,7 +404,7 @@ STATIC EFI_QCOM_SPMI_PROTOCOL mSpmiLiteProtocol = {
 
 EFI_STATUS
 EFIAPI
-NoAvbSpmiLiteInitialize (
+SpmiDxeInitialize (
   IN EFI_HANDLE        ImageHandle,
   IN EFI_SYSTEM_TABLE *SystemTable
   )
@@ -439,7 +439,7 @@ NoAvbSpmiLiteInitialize (
                   &mSpmiLiteProtocol,
                   NULL);
   DEBUG ((DEBUG_WARN,
-          "NoAvbSpmiLite: VER=0x%08x bus0=%u(raw=%u) bus1=%u(raw=%u) -> %r\n",
+          "SpmiDxe: VER=0x%08x bus0=%u(raw=%u) bus1=%u(raw=%u) -> %r\n",
           Ver, mBus0Slots, B0, mBus1Slots, B1, Status));
   return Status;
 }
