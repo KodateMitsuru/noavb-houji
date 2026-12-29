@@ -1,43 +1,44 @@
-# Porting and build notes
+# Build and porting notes
 
 ## Build prerequisites
 
-The repository is self-contained for UEFI/Stage2 building:
+The repository is self-contained for Stage 2 UEFI building:
 
-- Vendored Tianocore `edk2-stable202611` (`556dcfb466e9f05affeaff881d738807f8156d3c`) core packages under `edk2/` (`CLANGDWARF` toolchain) paired with CLO `QcomModulePkg` (`c63d5920b04d93c182adeb764d8befa796406ae6`).
+- Vendored upstream Tianocore `edk2-stable202611` (`ArmPkg`, `ArmPlatformPkg`, `BaseTools`, `EmbeddedPkg`, `FatPkg`, `MdeModulePkg`, `MdePkg`, `UefiCpuPkg`) under `edk2/` (`CLANGDWARF` toolchain).
 - Host tools: `bash`, `rsync`, `make`, `gcc`, `python3`, `clang`, `llvm-ar`, `llvm-objcopy`.
-- BaseTools is built locally from `edk2/BaseTools` with GCC 23 compatibility flags; no prebuilt BaseTools or Python venv is required.
-- For `noavb_partition_redirect.ko` only: Android DDK at `/opt/ddk` (kernel tree `/opt/ddk/kdir/android14-6.1` and clang `clang-r487747c`).
-- OTA/device images remain external (official 4.0.2 package extraction).
+- `BaseTools` is built locally from `edk2/BaseTools`; no prebuilt tools or Python venv required.
+- For `noavb_partition_redirect.ko` only: Android DDK at `/opt/ddk` (`/opt/ddk/kdir/android14-6.1` and `clang-r487747c`).
+- Stock OTA images (`boot.img`, `abl_stock_402.img`) remain external under `build/ota_4.0.2_raw/`.
 
-## Source layout after refactoring
+## Source layout
 
-- `edk2/`: vendored CLO EDK2 + `QcomModulePkg` (with `TrailingBoot.[ch]`, `HoujiOemRot.h`, `fdtcompat.h`, and all NoAVB/KeyMint/LKM-handoff changes directly in-tree; `NoAvbLkmBlob.h` is auto-generated into `build/clo_work/`).
+- `BootShim/`: ARM64 Linux-header shim (`BootShim.S`) that captures StockABL's `x0` FDT pointer at `0xA7EE9080` (`'HFDT'`), relocates the 4 MiB FV to `0xA2D00000`, and enters upstream `ArmPlatformPkg/PeilessSec`.
 - `Platforms/HoujiPkg/`:
   - `HoujiNoSb.dsc`, `Houji.fdf`, `HoujiPkg.dec`, `HoujiPlatform.dsc.inc`
-  - Custom drivers: `NoAvbClockStub`, `NoAvbSpmiLiteDxe`, `NoAvbUfsLiteDxe`
-  - 27 in-use DXE binaries + 6 `RawFiles` (`BDS_Menu.cfg`, `SecParti.cfg`, `XBLCore.te`, `logo1.bmp`, `uefipil.cfg`, `uefiplat.cfg`)
+  - `Application/GblBootApp/`: board-agnostic pure-C Android GBL (`GblBootApp.inf`, `GblBootApp.c`, `GblBootImg.c`, `GblAvb.c`, `GblDisk.c`)
+  - `Driver/GblPlatformDxe/`: Xiaomi 14 / SM8650 GBL EFI protocol provider (`NoAvbLkmBlob.h` is auto-generated into `build/clo_work/` during build)
+  - `Driver/{UfsDxe,SpmiDxe,SmciDxe,RngDxe}/`: clean-room SM8650 hardware DXE drivers
+  - `Device/xiaomi-houji/`: `APRIORI.inc`, `DXE.inc`, `DXE.dsc.inc`, `PcdsFixedAtBuild.dsc.inc`, `Library/PlatformMemoryMapLib/`
+  - `Library/{ArmPlatformLib,MemoryMapHelperSecLib,PlatformBootManagerLib,PlatformPeiLib,QcomGeniSerialPortLib}/` & `MemoryInitPei/`
 
 ## Build & pack
 
 ```bash
-# Incremental build (use CLEAN_BUILD=1 after changing upstream baselines)
-CLANG_BIN=/usr/bin/ CLEAN_BUILD=1 bash scripts/build_houji.sh
+# Default RELEASE build (silent, -DMDEPKG_NDEBUG, ~252 KB) + pack boot_noavb.img
+bash scripts/pack_release.sh
 
-# Pack release boot_noavb.img
-python3 tools/pack_noavb_boot.py \
-  --stage2 output/uefi_houji_nosb_v4.img \
-  --stock-boot build/ota_4.0.2_raw/boot.img \
-  --stock-abl build/ota_4.0.2_raw/abl_stock_402.img \
-  --out output/release_4.0.2_noavb/images/boot_noavb.img
+# Fast incremental RELEASE rebuild
+CLEAN_BUILD=0 bash scripts/pack_release.sh
+
+# DEBUG audit build (enables live green scrolling framebuffer log)
+BUILD_TARGET=DEBUG bash scripts/pack_release.sh
+
+# Stage 2 UEFI image only
+CLANG_BIN=/usr/bin/ CLEAN_BUILD=1 BUILD_TARGET=RELEASE bash scripts/build_houji.sh
 ```
 
-## Regenerating device DXEs / OEM RoT
+## Adapting to another SM8650 device
 
-```bash
-python3 tools/extract_uefi.py /path/to/uefi.img \
-  --out Platforms/HoujiPkg/Device/xiaomi-houji
-
-python3 tools/avb_rot.py /path/to/vbmeta_system.img \
-  --header edk2/QcomModulePkg/Library/avb/HoujiOemRot.h
-```
+1. Update `Platforms/HoujiPkg/Device/xiaomi-houji/Library/PlatformMemoryMapLib/PlatformMemoryMapLib.c` and `PcdsFixedAtBuild.dsc.inc` if the target device's DDR/DXE Heap/Display Reserved ranges differ.
+2. Verify the target device's hardware QRNG address in `Platforms/HoujiPkg/Driver/RngDxe/RngDxe.c` (`0x010C3000` on SM8650) and PMIC battery-protection SDAM register (`0x8252`) in `GblPlatformDxe/OsConfigDt.c`.
+3. `GblBootApp` requires no device-specific edits.
