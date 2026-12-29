@@ -1,0 +1,54 @@
+## @file
+#  Pure-C EDK2 Generic Bootloader (GBL) UEFI application.
+#  Board-agnostic Android bootloader consuming standard EmbeddedPkg GBL EFI
+#  protocols, PartitionDxe (EFI_PARTITION_INFO_PROTOCOL), and BaseFdtLib.
+#
+#  Copyright (c) 2026 KodateMitsuru
+#  SPDX-License-Identifier: GPL-3.0-or-later
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = GblBootApp
+  FILE_GUID                      = 4e6f4176-6242-6f6f-7441-707047626c01
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = GblBootAppMain
+
+[Sources]
+  GblBootInternal.h
+  GblDisk.c
+  GblBootImg.c
+  GblAvb.c
+  GblBootApp.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  ArmPkg/ArmPkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+
+[LibraryClasses]
+  ArmLib
+  BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DebugLib
+  FdtLib
+  MemoryAllocationLib
+  PrintLib
+  TimerLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+  gEfiRngProtocolGuid
+  gGblEfiBootControlProtocolGuid
+  gGblEfiBootMemoryProtocolGuid
+  gGblEfiOsConfigurationProtocolGuid
+  gGblEfiAvbProtocolGuid
+  gGblEfiDebugProtocolGuid
+  gGblEfiFastbootProtocolGuid
